@@ -1,0 +1,193 @@
+:root {
+  /* Clean Daylight Palette (Default) — inspired by Cashora, Twisty & Nixtio on Dribbble */
+  --bg-canvas: #F5F6F8;
+  --surface: #FFFFFF;
+  --surface-elevated: #F8FAFC;
+  --surface-hover: #F1F5F9;
+  --surface-recessed: #F1F3F6;
+  --surface-input: #FFFFFF;
+  --surface-header: rgba(255, 255, 255, 0.88);
+  --surface-backdrop: rgba(15, 23, 42, 0.36);
+
+  /* Hairline Borders */
+  --border: #E5E7EB;
+  --border-strong: #D1D5DB;
+  --border-subtle: #F1F5F9;
+
+  /* Ink Hierarchy */
+  --ink: #0F172A;
+  --ink-secondary: #334155;
+  --ink-muted: #64748B;
+  --ink-faint: #94A3B8;
+  --ink-on-accent: #FFFFFF;
+
+  /* Institutional Emerald & Semantic Status Tones */
+  --accent: #0F5132;
+  --accent-hover: #0B3D26;
+  --accent-mid: #059669;
+  --accent-soft: #ECFDF5;
+  --accent-border: #A7F3D0;
+  --mint: #059669;
+  --emerald: #059669;
+  --teal: #0D9488;
+  --sage: #10B981;
+
+  --amber: #D97706;
+  --amber-soft: #FFFBEB;
+  --amber-border: #FDE68A;
+  --amber-text: #B45309;
+
+  --coral: #DC2626;
+  --coral-soft: #FEF2F2;
+  --coral-border: #FECACA;
+  --coral-text: #B91C1C;
+  --danger-solid: #DC2626;
+
+  /* Data Visualization Tokens */
+  --chart-grid: #EEF0F4;
+  --chart-axis: #E2E8F0;
+  --chart-label: #64748B;
+  --chart-income: #10B981;
+  --chart-income-hover: #059669;
+  --chart-expense: #CBD5E1;
+  --chart-expense-hover: #94A3B8;
+  --chart-snowball: #D97706;
+  --chart-minonly: #94A3B8;
+
+  /* Scrollbar */
+  --scrollbar-thumb: rgba(15, 23, 42, 0.16);
+  --scrollbar-thumb-hover: rgba(15, 23, 42, 0.28);
+
+  /* Typography */
+  --font-sans: 'Inter', 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --font-display: 'Plus Jakarta Sans', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+
+  /* Layout & Radii */
+  --sidebar-width: 248px;
+  --container-max: 1240px;
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 20px;
+  --radius-pill: 9999px;
+
+  /* Layered Soft Elevation Shadows */
+  --shadow-xs: 0 1px 2px rgba(15, 23, 42, 0.04);
+  --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.04), 0 8px 24px -12px rgba(15, 23, 42, 0.07);
+  --shadow-card-hover: 0 4px 12px rgba(15, 23, 42, 0.06), 0 12px 28px -12px rgba(15, 23, 42, 0.1);
+  --shadow-bank-card: 0 14px 32px -8px rgba(15, 23, 42, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.26);
+  --shadow-drawer: -12px 0 40px rgba(15, 23, 42, 0.14);
+  --shadow-modal: 0 24px 60px -12px rgba(15, 23, 42, 0.22);
+}
+
+/* Optional Clean Slate Dark Mode (zero neon grid) */
+[data-theme="dark"] {
+  --bg-canvas: #0D1114;
+  --surface: #141A1F;
+  --surface-elevated: #1A2229;
+  --surface-hover: #212B33;
+  --surface-recessed: #101519;
+  --surface-input: #0F1418;
+  --surface-header: rgba(20, 26, 31, 0.88);
+  --surface-backdrop: rgba(0, 0, 0, 0.6);
+
+  --border: #242E37;
+  --border-strong: #32404C;
+  --border-subtle: #1D262E;
+
+  --ink: #F1F5F9;
+  --ink-secondary: #CBD5E1;
+  --ink-muted: #94A3B8;
+  --ink-faint: #64748B;
+  --ink-on-accent: #062116;
+
+  --accent: #34D399;
+  --accent-hover: #6EE7B7;
+  --accent-mid: #34D399;
+  --accent-soft: rgba(52, 211, 153, 0.12);
+  --accent-border: rgba(52, 211, 153, 0.32);
+  --mint: #34D399;
+  --emerald: #34D399;
+  --teal: #2DD4BF;
+  --sage: #10B981;
+
+  --amber: #FBBF24;
+  --amber-soft: rgba(251, 191, 36, 0.12);
+  --amber-border: rgba(251, 191, 36, 0.32);
+  --amber-text: #FCD34D;
+
+  --coral: #F87171;
+  --coral-soft: rgba(248, 113, 113, 0.12);
+  --coral-border: rgba(248, 113, 113, 0.32);
+  --coral-text: #FCA5A5;
+  --danger-solid: #EF4444;
+
+  --chart-grid: rgba(255, 255, 255, 0.06);
+  --chart-axis: rgba(255, 255, 255, 0.14);
+  --chart-label: #94A3B8;
+  --chart-income: #34D399;
+  --chart-income-hover: #6EE7B7;
+  --chart-expense: #475569;
+  --chart-expense-hover: #64748B;
+  --chart-snowball: #FBBF24;
+  --chart-minonly: #64748B;
+
+  --scrollbar-thumb: rgba(255, 255, 255, 0.16);
+  --scrollbar-thumb-hover: rgba(255, 255, 255, 0.28);
+
+  --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.25);
+  --shadow-card: 0 2px 10px rgba(0, 0, 0, 0.25);
+  --shadow-card-hover: 0 8px 24px rgba(0, 0, 0, 0.35);
+  --shadow-bank-card: 0 16px 36px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  --shadow-drawer: -12px 0 40px rgba(0, 0, 0, 0.52);
+  --shadow-modal: 0 24px 60px rgba(0, 0, 0, 0.6);
+}
+
+/* Tactile Institutional Finishes for Mirrored Bank Cards */
+.mesh-bpi {
+  background:
+    radial-gradient(circle at 86% 18%, rgba(245, 197, 24, 0.32) 0%, transparent 48%),
+    linear-gradient(135deg, #6E0D14 0%, #9E1920 55%, #B8292F 100%);
+}
+
+.mesh-gcash {
+  background:
+    radial-gradient(circle at 84% 20%, rgba(125, 211, 252, 0.45) 0%, transparent 50%),
+    linear-gradient(135deg, #004EB3 0%, #006CE6 55%, #0086FF 100%);
+}
+
+.mesh-maya {
+  background:
+    radial-gradient(circle at 82% 20%, rgba(44, 229, 139, 0.4) 0%, transparent 52%),
+    linear-gradient(135deg, #0B1914 0%, #123326 55%, #1A523B 100%);
+}
+
+.mesh-bdo {
+  background:
+    radial-gradient(circle at 86% 20%, rgba(253, 185, 19, 0.34) 0%, transparent 48%),
+    linear-gradient(135deg, #002060 0%, #003594 56%, #0D4BB3 100%);
+}
+
+.mesh-unionbank {
+  background:
+    radial-gradient(circle at 84% 20%, rgba(253, 186, 116, 0.42) 0%, transparent 50%),
+    linear-gradient(135deg, #8F3706 0%, #C2510C 56%, #E86F17 100%);
+}
+
+.mesh-metrobank {
+  background:
+    radial-gradient(circle at 84% 20%, rgba(147, 197, 253, 0.42) 0%, transparent 50%),
+    linear-gradient(135deg, #082F5E 0%, #0F4B94 56%, #1D68BD 100%);
+}
+
+.mesh-chase {
+  background:
+    radial-gradient(circle at 84% 20%, rgba(125, 211, 252, 0.4) 0%, transparent 52%),
+    linear-gradient(135deg, #0C2E4E 0%, #11558B 55%, #1778C2 100%);
+}
+
+.mesh-cash {
+  background:
+    radial-gradient(circle at 84% 22%, rgba(52, 211, 153, 0.32) 0%, transparent 52%),
+    linear-gradient(135deg, #163026 0%, #1F4A38 56%, #2F6B50 100%);
+}
