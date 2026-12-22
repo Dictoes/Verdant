@@ -276,7 +276,14 @@ export async function signUpUser(input: {
       legalAcceptedAt,
       legalVersion: input.legalVersion,
     });
-    if (result.error) return { error: result.error.message };
+    if (result.error) {
+      return {
+        error:
+          result.error.message ||
+          result.error.statusText ||
+          'Could not create your account. Please try again.',
+      };
+    }
     if (!result.data?.user) return { error: 'Could not create your account. Please try again.' };
     const user = mapNeonUser(result.data.user);
     user.legalAcceptedAt = legalAcceptedAt;
@@ -320,7 +327,14 @@ export async function signInUser(input: {
       email,
       password: input.password,
     });
-    if (result.error) return { error: result.error.message };
+    if (result.error) {
+      return {
+        error:
+          result.error.message ||
+          result.error.statusText ||
+          'Sign in failed. Please check your credentials.',
+      };
+    }
     if (!result.data?.user) return { error: 'Sign in failed. Please check your credentials.' };
     return { user: mapNeonUser(result.data.user) };
   }
@@ -359,7 +373,14 @@ export async function resetUserPassword(input: {
         newPassword: input.newPassword,
         token,
       });
-      if (result.error) return { error: result.error.message };
+      if (result.error) {
+        return {
+          error:
+            result.error.message ||
+            result.error.statusText ||
+            'Could not process password reset. Please try again.',
+        };
+      }
       if (typeof window !== 'undefined') window.history.replaceState({}, '', '/');
       return { message: 'Your password has been updated. You can now sign in.' };
     }
@@ -368,7 +389,14 @@ export async function resetUserPassword(input: {
       email,
       redirectTo: typeof window !== 'undefined' ? `${window.location.origin}/reset-password` : undefined,
     });
-    if (result.error) return { error: result.error.message };
+    if (result.error) {
+      return {
+        error:
+          result.error.message ||
+          result.error.statusText ||
+          'Could not process password reset. Please try again.',
+      };
+    }
     return { message: 'Password reset link sent. Check your email inbox to continue.' };
   }
 

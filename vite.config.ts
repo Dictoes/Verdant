@@ -31,7 +31,7 @@ function verdantAiCoachPlugin(mode: string): Plugin {
 
         try {
           if (pathname === '/api/auth' || pathname.startsWith('/api/auth/')) {
-            const { default: handler } = await import('./api/auth/[...all].ts');
+            const { default: handler } = await import('./api/auth.ts');
             await handler(req, res);
             return;
           }
