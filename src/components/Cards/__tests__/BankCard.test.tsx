@@ -7,9 +7,15 @@ import { EditBankModal } from '../../Modals/EditBankModal';
 import { BankCard } from '../BankCard';
 
 function TestBankCardsHost() {
-  const { state, snapshot } = useFinance();
+  const { state, snapshot, setCurrency } = useFinance();
   return (
     <div>
+      <button type="button" onClick={() => setCurrency('USD')}>
+        Switch USD
+      </button>
+      <button type="button" onClick={() => setCurrency('AED')}>
+        Switch AED
+      </button>
       <output data-testid="safe-to-spend">{snapshot.safeToSpendCents}</output>
       <output data-testid="net-flow">{snapshot.netCashFlowCents}</output>
       {state.accounts.map((acc) => (
@@ -244,7 +250,7 @@ describe('BankCard edit and remove actions', () => {
     expect(frame.style.transform).toContain('rotateY(');
   });
 
-  it('displays native card currency badge and converted equivalent when different from display currency', async () => {
+  it('automatically converts bank card main balance when display currency changes and shows original currency subtitle', async () => {
     const { user } = await signUpUser({
       email: 'multicurrency@example.com',
       password: 'Password123',
@@ -282,7 +288,15 @@ describe('BankCard edit and remove actions', () => {
     );
 
     expect(await screen.findByText('AED')).toBeTruthy();
-    expect(screen.getByText('AED 367.25')).toBeTruthy();
-    expect(screen.getByText(/≈ ₱5,600/)).toBeTruthy();
+    expect(screen.getByText('₱5,600.00')).toBeTruthy();
+    expect(screen.getByText(/Orig: AED 367\.25/)).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Switch USD' }));
+    expect(await screen.findByText('$100.00')).toBeTruthy();
+    expect(screen.getByText(/Orig: AED 367\.25/)).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Switch AED' }));
+    expect(await screen.findByText('AED 367.25')).toBeTruthy();
+    expect(screen.queryByText(/Orig:/)).toBeNull();
   });
 });

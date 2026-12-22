@@ -243,7 +243,7 @@ export function EditBankModal() {
         <EditBankForm
           key={account.id}
           account={account}
-          initialCurrency={account.currency ?? state.profile.currency}
+          initialCurrency={state.profile.currency}
           onSave={(patch) => updateVirtualAccount(account.id, patch)}
           onClose={handleClose}
         />

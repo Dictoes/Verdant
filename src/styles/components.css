@@ -251,6 +251,13 @@
   flex-shrink: 0;
 }
 
+.header-controls-group,
+.header-icon-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
 .show-tablet-down {
   display: none;
 }
@@ -2324,66 +2331,110 @@ textarea.input-dark {
     display: none;
   }
   .top-header-inner {
-    height: 50px;
-    gap: 0.35rem;
+    height: auto;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0.65rem 0.9rem 0.7rem;
+    row-gap: 0.55rem;
+    column-gap: 0.5rem;
   }
   .header-left {
-    gap: 0.4rem;
+    order: 1;
+    gap: 0.55rem;
+  }
+  .header-left .icon-circle-btn {
+    width: 40px;
+    height: 40px;
+    min-height: 40px;
+    border-radius: 11px;
+  }
+  .header-left .icon-circle-btn svg {
+    width: 20px;
+    height: 20px;
+  }
+  .brand-btn {
+    font-size: 1.24rem;
+    font-weight: 800;
   }
   .header-actions {
-    gap: 0.3rem;
+    display: contents;
   }
-  .select-pill {
-    padding: 0 0.3rem;
-    font-size: 0.7rem;
-    height: 30px;
-    max-width: 76px;
-    border-radius: 8px;
+  .header-icon-group {
+    order: 2;
+    gap: 0.45rem;
   }
-  .icon-circle-btn {
-    width: 30px;
-    height: 30px;
-    min-height: 30px;
-    border-radius: 8px;
+  .header-icon-group .icon-circle-btn {
+    width: 38px;
+    height: 38px;
+    min-height: 38px;
+    border-radius: 10px;
+  }
+  .header-icon-group .icon-circle-btn svg {
+    width: 18px;
+    height: 18px;
+  }
+  .header-controls-group {
+    order: 3;
+    width: 100%;
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 0.55rem;
+  }
+  .top-header .select-pill {
+    width: 100%;
+    max-width: none;
+    height: 40px;
+    padding: 0 0.85rem;
+    font-size: 0.875rem;
+    font-weight: 600;
+    border-radius: 10px;
   }
   .header-guide-btn {
-    height: 30px;
-    padding: 0 0.55rem;
-    font-size: 0.72rem;
-    border-radius: 8px;
-    gap: 0.25rem;
+    height: 40px;
+    padding: 0 1rem;
+    font-size: 0.875rem;
+    font-weight: 600;
+    border-radius: 10px;
+    gap: 0.4rem;
+  }
+  .header-guide-btn svg {
+    width: 16px;
+    height: 16px;
+  }
+  .icon-circle-btn {
+    width: 34px;
+    height: 34px;
+    min-height: 34px;
+    border-radius: 9px;
   }
 }
 
 @media (max-width: 400px) {
   .top-header-inner {
-    padding-left: max(0.6rem, env(safe-area-inset-left));
-    padding-right: max(0.6rem, env(safe-area-inset-right));
-    gap: 0.25rem;
-  }
-  .header-left {
-    gap: 0.3rem;
-  }
-  .header-actions {
-    gap: 0.22rem;
+    padding-left: max(0.75rem, env(safe-area-inset-left));
+    padding-right: max(0.75rem, env(safe-area-inset-right));
   }
   .brand-btn {
-    font-size: 0.94rem;
+    font-size: 1.16rem;
   }
-  .select-pill {
-    max-width: 66px;
-    font-size: 0.67rem;
-    padding: 0 0.22rem;
+  .header-left .icon-circle-btn {
+    width: 38px;
+    height: 38px;
+    min-height: 38px;
   }
+  .header-icon-group {
+    gap: 0.38rem;
+  }
+  .header-icon-group .icon-circle-btn {
+    width: 36px;
+    height: 36px;
+    min-height: 36px;
+  }
+  .top-header .select-pill,
   .header-guide-btn {
-    padding: 0 0.42rem;
-    font-size: 0.67rem;
-    gap: 0.2rem;
-  }
-  .icon-circle-btn {
-    width: 28px;
-    height: 28px;
-    min-height: 28px;
+    height: 38px;
+    font-size: 0.84rem;
   }
 }
 

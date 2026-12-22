@@ -75,68 +75,72 @@ export function HeaderNav({ onOpenMobileNav }: HeaderNavProps) {
         </div>
 
         <div className="header-actions">
-          <select
-            id="currency-selector"
-            aria-label="Display currency"
-            className="select-pill"
-            value={state.profile.currency}
-            onChange={(e) => setCurrency(e.target.value as CurrencyCode)}
-          >
-            {CURRENCY_LIST.map((c) => (
-              <option key={c.code} value={c.code}>
-                {c.code} ({c.symbol})
-              </option>
-            ))}
-          </select>
+          <div className="header-controls-group">
+            <select
+              id="currency-selector"
+              aria-label="Display currency"
+              className="select-pill"
+              value={state.profile.currency}
+              onChange={(e) => setCurrency(e.target.value as CurrencyCode)}
+            >
+              {CURRENCY_LIST.map((c) => (
+                <option key={c.code} value={c.code}>
+                  {c.code} ({c.symbol})
+                </option>
+              ))}
+            </select>
 
-          <button
-            id="header-guide-btn"
-            type="button"
-            className="header-guide-btn"
-            onClick={startGuide}
-            title="Open Guide"
-            aria-label="Open Guide"
-          >
-            <Compass size={14} />
-            <span>Guide</span>
-          </button>
+            <button
+              id="header-guide-btn"
+              type="button"
+              className="header-guide-btn"
+              onClick={startGuide}
+              title="Open Guide"
+              aria-label="Open Guide"
+            >
+              <Compass size={14} />
+              <span>Guide</span>
+            </button>
+          </div>
 
-          <button
-            id="header-privacy-btn"
-            type="button"
-            className={`icon-circle-btn ${hideBalances ? 'active' : ''}`}
-            onClick={toggleHideBalances}
-            title={hideBalances ? 'Show balances' : 'Hide balances'}
-            aria-label={hideBalances ? 'Show balances' : 'Hide balances'}
-            aria-pressed={hideBalances}
-          >
-            {hideBalances ? <EyeOff size={16} /> : <Eye size={16} />}
-          </button>
+          <div className="header-icon-group">
+            <button
+              id="header-privacy-btn"
+              type="button"
+              className={`icon-circle-btn ${hideBalances ? 'active' : ''}`}
+              onClick={toggleHideBalances}
+              title={hideBalances ? 'Show balances' : 'Hide balances'}
+              aria-label={hideBalances ? 'Show balances' : 'Hide balances'}
+              aria-pressed={hideBalances}
+            >
+              {hideBalances ? <EyeOff size={16} /> : <Eye size={16} />}
+            </button>
 
-          <button
-            id="theme-toggle-btn"
-            type="button"
-            className="icon-circle-btn"
-            onClick={(e) => toggleTheme(e)}
-            title={theme === 'light' ? 'Switch to dark mode' : 'Switch to light mode'}
-            aria-label="Toggle color theme"
-          >
-            <span key={theme} className="theme-icon-swap">
-              {theme === 'light' ? <Moon size={16} /> : <Sun size={16} />}
-            </span>
-          </button>
+            <button
+              id="theme-toggle-btn"
+              type="button"
+              className="icon-circle-btn"
+              onClick={(e) => toggleTheme(e)}
+              title={theme === 'light' ? 'Switch to dark mode' : 'Switch to light mode'}
+              aria-label="Toggle color theme"
+            >
+              <span key={theme} className="theme-icon-swap">
+                {theme === 'light' ? <Moon size={16} /> : <Sun size={16} />}
+              </span>
+            </button>
 
-          <button
-            id="header-alerts-btn"
-            type="button"
-            className="icon-circle-btn"
-            onClick={() => setAlertsDrawerOpen(true)}
-            title="Bill alerts"
-            aria-label="Open bill alerts"
-          >
-            <Bell size={16} />
-            {alertCount > 0 && <span className="bell-badge tabular-num">{alertCount}</span>}
-          </button>
+            <button
+              id="header-alerts-btn"
+              type="button"
+              className="icon-circle-btn"
+              onClick={() => setAlertsDrawerOpen(true)}
+              title="Bill alerts"
+              aria-label="Open bill alerts"
+            >
+              <Bell size={16} />
+              {alertCount > 0 && <span className="bell-badge tabular-num">{alertCount}</span>}
+            </button>
+          </div>
         </div>
       </div>
     </header>

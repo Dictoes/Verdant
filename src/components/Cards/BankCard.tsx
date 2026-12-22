@@ -22,11 +22,7 @@ export function BankCard({ account, selected = false, onSelect }: BankCardProps)
   } = useFinance();
   const hasNativeCurrency =
     Boolean(account.currency) && account.currency !== state.profile.currency;
-  const primaryCardBalance = hasNativeCurrency
-    ? hideBalances
-      ? '••••••'
-      : formatMoney(account.balanceCents, account.currency!)
-    : formatAmt(account.balanceCents);
+  const primaryCardBalance = formatAmt(account.balanceCents);
   const [confirmForId, setConfirmForId] = useState<string | null>(null);
   const [ledPulse, setLedPulse] = useState(false);
   const [tilt, setTilt] = useState({ rx: 0, ry: 0, rz: 0, gx: 50, gy: 50, active: false });
@@ -270,7 +266,7 @@ export function BankCard({ account, selected = false, onSelect }: BankCardProps)
               className="tabular-num"
               style={{ fontSize: '0.68rem', color: 'rgba(255,255,255,0.74)', marginTop: '0.08rem' }}
             >
-              ≈ {formatAmt(account.balanceCents, { compact: true })}
+              Orig: {formatMoney(account.balanceCents, account.currency!)}
             </div>
           )}
         </div>
