@@ -1,15 +1,20 @@
 import {
+  Archive,
+  Compass,
   Landmark,
   LayoutGrid,
-  Archive,
+  Moon,
   PieChart,
   ReceiptText,
   Settings,
   Sparkles,
+  Sun,
   Target,
   X,
 } from 'lucide-react';
 import { useFinance, type NavTab } from '../../context/FinanceContext';
+import { CURRENCY_LIST } from '../../engine/currency';
+import type { CurrencyCode } from '../../engine/types';
 
 interface SidebarNavProps {
   mobileOpen: boolean;
@@ -40,6 +45,10 @@ export function SidebarNav({ mobileOpen, onClose }: SidebarNavProps) {
     activeTab,
     setActiveTab,
     authUser,
+    theme,
+    toggleTheme,
+    setCurrency,
+    startGuide,
     formatAmt,
   } = useFinance();
 
@@ -162,6 +171,48 @@ export function SidebarNav({ mobileOpen, onClose }: SidebarNavProps) {
                 </span>
               </button>
             ))}
+          </div>
+
+          <div className="sidebar-group sidebar-mobile-controls">
+            <div className="sidebar-section-label">Preferences</div>
+            <select
+              id="mobile-drawer-currency"
+              aria-label="Mobile display currency"
+              className="input-dark sidebar-currency-select"
+              value={state.profile.currency}
+              onChange={(e) => setCurrency(e.target.value as CurrencyCode)}
+            >
+              {CURRENCY_LIST.map((c) => (
+                <option key={c.code} value={c.code}>
+                  {c.code} ({c.symbol}) · {c.name}
+                </option>
+              ))}
+            </select>
+            <div className="sidebar-mobile-actions">
+              <button
+                id="mobile-drawer-theme"
+                type="button"
+                className="sidebar-mobile-action-btn"
+                onClick={(e) => toggleTheme(e)}
+                aria-label={theme === 'light' ? 'Switch to dark mode' : 'Switch to light mode'}
+              >
+                {theme === 'light' ? <Moon size={15} /> : <Sun size={15} />}
+                <span>{theme === 'light' ? 'Dark' : 'Light'}</span>
+              </button>
+              <button
+                id="mobile-drawer-guide"
+                type="button"
+                className="sidebar-mobile-action-btn"
+                onClick={() => {
+                  onClose();
+                  startGuide();
+                }}
+                aria-label="Open Guide"
+              >
+                <Compass size={15} />
+                <span>Guide</span>
+              </button>
+            </div>
           </div>
         </nav>
 

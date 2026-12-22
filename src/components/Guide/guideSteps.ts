@@ -99,6 +99,6 @@ export const GUIDE_STEPS: GuideStep[] = [
     title: '9. Currency, Privacy & Settings',
     touchHint: 'Account & policies',
     getSpeechText: () =>
-      'The top bar switches currencies (including PHP, USD, and AED, auto-converting all bank cards and totals), hides balances with the eye icon, switches theme, and opens alerts. Settings exports CSV, Monthly Summary reports, and JSON backups, opens legal policies, and signs out.',
+      'On desktop, use the top bar to switch currencies (including PHP, USD, and AED, auto-converting all bank cards and totals), switch theme, hide balances, open alerts, or replay Guide. On phone, open the menu button to access currency, theme, and Guide. Settings exports CSV, Monthly Summary reports, and JSON backups, opens legal policies, and signs out.',
   },
 ];

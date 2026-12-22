@@ -75,7 +75,7 @@ export function HeaderNav({ onOpenMobileNav }: HeaderNavProps) {
         </div>
 
         <div className="header-actions">
-          <div className="header-controls-group">
+          <div className="header-controls-group hide-mobile">
             <select
               id="currency-selector"
               aria-label="Display currency"
@@ -119,7 +119,7 @@ export function HeaderNav({ onOpenMobileNav }: HeaderNavProps) {
             <button
               id="theme-toggle-btn"
               type="button"
-              className="icon-circle-btn"
+              className="icon-circle-btn hide-mobile"
               onClick={(e) => toggleTheme(e)}
               title={theme === 'light' ? 'Switch to dark mode' : 'Switch to light mode'}
               aria-label="Toggle color theme"
