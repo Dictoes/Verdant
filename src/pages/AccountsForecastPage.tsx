@@ -1,8 +1,16 @@
-import { RefreshCw } from 'lucide-react';
+import { RefreshCw, Split } from 'lucide-react';
 import { useState } from 'react';
 import { useFinance } from '../context/FinanceContext';
 import { BankLogo } from '../components/BankLogos/BankLogo';
 import { BankCard } from '../components/Cards/BankCard';
+
+const SHORT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+function getShortMonth(activeMonth: string): string {
+  const [, m] = activeMonth.split('-');
+  const idx = Math.max(0, Math.min(11, (Number.parseInt(m, 10) || 1) - 1));
+  return SHORT_MONTHS[idx];
+}
 
 export function AccountsForecastPage() {
   const {
@@ -12,12 +20,14 @@ export function AccountsForecastPage() {
     selectBankCard,
     reconcileAccounts,
     setConnectBankOpen,
+    setPaydaySplitOpen,
     setScheduleBillOpen,
     markBillPaid,
     formatAmt,
   } = useFinance();
 
   const [syncing, setSyncing] = useState(false);
+  const shortMonth = getShortMonth(state.activeMonth);
 
   const unpaidBills = state.bills
     .filter((b) => b.isActive && b.lastPaidMonth !== state.activeMonth)
@@ -39,20 +49,25 @@ export function AccountsForecastPage() {
     <div className="stack-lg fade-in">
       <div className="page-header">
         <div>
-          <h1 className="page-title">Accounts, Bill Deadlines &amp; Forecast</h1>
+          <h1 className="page-title">Accounts &amp; Bills</h1>
           <p className="page-subtitle">
-            Liquid Cash:{' '}
-            <strong className="tabular-num" style={{ color: 'var(--ink)' }}>
-              {formatAmt(snapshot.liquidCashCents)}
-            </strong>{' '}
-            · Projected Dec 31:{' '}
-            <strong className="tabular-num" style={{ color: 'var(--accent-mid)' }}>
-              {formatAmt(snapshot.endOfMonthProjectedCents)}
-            </strong>
+            {state.accounts.length} account{state.accounts.length === 1 ? '' : 's'} ·{' '}
+            {unpaidBills.length} upcoming bill{unpaidBills.length === 1 ? '' : 's'}
           </p>
         </div>
 
-        <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+        <div className="page-header-actions">
+          {state.accounts.some((a) => a.accountType !== 'credit') && (
+            <button
+              id="accounts-split-payday-btn"
+              type="button"
+              className="btn-pill-dark"
+              onClick={() => setPaydaySplitOpen(true)}
+            >
+              <Split size={14} />
+              <span>Split Payday</span>
+            </button>
+          )}
           <button
             id="sync-balances-btn"
             type="button"
@@ -74,16 +89,27 @@ export function AccountsForecastPage() {
       </div>
 
       {/* All Branded Bank Cards */}
-      <div className="bank-cards-grid">
-        {state.accounts.map((acc) => (
-          <BankCard
-            key={acc.id}
-            account={acc}
-            selected={acc.id === selectedAccountId}
-            onSelect={selectBankCard}
-          />
-        ))}
-      </div>
+      {state.accounts.length === 0 ? (
+        <div className="empty-state-card">
+          <div style={{ fontSize: '0.9rem', fontWeight: 600, color: 'var(--ink)' }}>
+            No accounts yet
+          </div>
+          <p style={{ fontSize: '0.78rem', color: 'var(--ink-muted)', maxWidth: 380 }}>
+            Click <strong>+ Connect Bank</strong> above to add BPI, MariBank, GoTyme, GCash, Maya, BDO, or Cash.
+          </p>
+        </div>
+      ) : (
+        <div className="bank-cards-grid">
+          {state.accounts.map((acc) => (
+            <BankCard
+              key={acc.id}
+              account={acc}
+              selected={acc.id === selectedAccountId}
+              onSelect={selectBankCard}
+            />
+          ))}
+        </div>
+      )}
 
       {/* Unified Cashflow Forecast + Monthly Bill Deadlines */}
       <div className="split-12">
@@ -91,10 +117,10 @@ export function AccountsForecastPage() {
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem' }}>
             <div>
               <h2 style={{ fontSize: '0.98rem', fontWeight: 600, color: 'var(--ink)' }}>
-                Unified Cashflow Forecast
+                Cashflow Forecast
               </h2>
               <p style={{ fontSize: '0.75rem', color: 'var(--ink-muted)' }}>
-                Bills, 0% installments &amp; payroll on one running timeline
+                Upcoming bills, installments, and income
               </p>
             </div>
             <span className="status-pill positive tabular-num">
@@ -102,7 +128,7 @@ export function AccountsForecastPage() {
             </span>
           </div>
 
-          <div className="table-wrap">
+          <div className="table-wrap desktop-table-only">
             <table className="data-table">
               <thead>
                 <tr>
@@ -113,58 +139,110 @@ export function AccountsForecastPage() {
                 </tr>
               </thead>
               <tbody>
-                {snapshot.timeline.map((ev) => (
-                  <tr
-                    key={ev.id}
-                    style={{
-                      background:
-                        ev.kind === 'income'
-                          ? 'var(--accent-soft)'
-                          : ev.dueDay < state.dayOfMonth
-                            ? 'var(--coral-soft)'
-                            : undefined,
-                    }}
-                  >
-                    <td className="tabular-num" style={{ color: 'var(--ink-muted)', whiteSpace: 'nowrap' }}>
-                      Dec {ev.dueDay}
-                    </td>
-                    <td>
-                      <div style={{ fontWeight: 500, color: 'var(--ink)' }}>{ev.name}</div>
-                      <div
-                        style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: '0.35rem',
-                          marginTop: '0.2rem',
-                          fontSize: '0.72rem',
-                          color: 'var(--ink-muted)',
-                        }}
-                      >
-                        <BankLogo bankKey={ev.bankKey} variant="mini" />
-                        <span>· {ev.meta}</span>
-                      </div>
-                    </td>
-                    <td
-                      className="tabular-num"
-                      style={{
-                        textAlign: 'right',
-                        fontWeight: 600,
-                        whiteSpace: 'nowrap',
-                        color: ev.kind === 'income' ? 'var(--emerald)' : 'var(--ink)',
-                      }}
-                    >
-                      {formatAmt(ev.deltaCents, { showPlus: ev.kind === 'income' })}
-                    </td>
-                    <td
-                      className="tabular-num"
-                      style={{ textAlign: 'right', color: 'var(--ink-secondary)', whiteSpace: 'nowrap' }}
-                    >
-                      {formatAmt(ev.projectedBalanceCents, { compact: true })}
+                {snapshot.timeline.length === 0 ? (
+                  <tr>
+                    <td colSpan={4} style={{ textAlign: 'center', padding: '1.8rem', color: 'var(--ink-muted)', fontSize: '0.8rem' }}>
+                      No upcoming bills, installments, or payroll events scheduled yet.
                     </td>
                   </tr>
-                ))}
+                ) : (
+                  snapshot.timeline.map((ev) => (
+                    <tr
+                      key={ev.id}
+                      style={{
+                        background:
+                          ev.kind === 'income'
+                            ? 'var(--accent-soft)'
+                            : ev.dueDay < state.dayOfMonth
+                              ? 'var(--coral-soft)'
+                              : undefined,
+                      }}
+                    >
+                      <td className="tabular-num" style={{ color: 'var(--ink-muted)', whiteSpace: 'nowrap' }}>
+                        {shortMonth} {ev.dueDay}
+                      </td>
+                      <td>
+                        <div style={{ fontWeight: 500, color: 'var(--ink)' }}>{ev.name}</div>
+                        <div
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '0.35rem',
+                            marginTop: '0.2rem',
+                            fontSize: '0.72rem',
+                            color: 'var(--ink-muted)',
+                          }}
+                        >
+                          <BankLogo bankKey={ev.bankKey} variant="mini" />
+                          <span>· {ev.meta}</span>
+                        </div>
+                      </td>
+                      <td
+                        className="tabular-num"
+                        style={{
+                          textAlign: 'right',
+                          fontWeight: 600,
+                          whiteSpace: 'nowrap',
+                          color: ev.kind === 'income' ? 'var(--emerald)' : 'var(--ink)',
+                        }}
+                      >
+                        {formatAmt(ev.deltaCents, { showPlus: ev.kind === 'income' })}
+                      </td>
+                      <td
+                        className="tabular-num"
+                        style={{ textAlign: 'right', color: 'var(--ink-secondary)', whiteSpace: 'nowrap' }}
+                      >
+                        {formatAmt(ev.projectedBalanceCents, { compact: true })}
+                      </td>
+                    </tr>
+                  ))
+                )}
               </tbody>
             </table>
+          </div>
+
+          <div className="mobile-feed-only mobile-feed-wrap">
+            {snapshot.timeline.length === 0 ? (
+              <div className="mobile-feed-empty">
+                No upcoming bills, installments, or payroll events scheduled yet.
+              </div>
+            ) : (
+              snapshot.timeline.map((ev) => (
+                <div
+                  key={ev.id}
+                  className="mobile-feed-row"
+                  style={{
+                    background:
+                      ev.kind === 'income'
+                        ? 'var(--accent-soft)'
+                        : ev.dueDay < state.dayOfMonth
+                          ? 'var(--coral-soft)'
+                          : undefined,
+                  }}
+                >
+                  <div className="mobile-feed-left">
+                    <div className="mobile-feed-title">{ev.name}</div>
+                    <div className="mobile-feed-meta">
+                      <span className="tabular-num">{shortMonth} {ev.dueDay}</span>
+                      <span>·</span>
+                      <BankLogo bankKey={ev.bankKey} variant="mini" />
+                      <span>· {ev.meta}</span>
+                    </div>
+                  </div>
+                  <div className="mobile-feed-right">
+                    <span
+                      className="mobile-feed-amount tabular-num"
+                      style={{ color: ev.kind === 'income' ? 'var(--emerald)' : 'var(--ink)' }}
+                    >
+                      {formatAmt(ev.deltaCents, { showPlus: ev.kind === 'income' })}
+                    </span>
+                    <span className="mobile-feed-sub tabular-num">
+                      Bal {formatAmt(ev.projectedBalanceCents, { compact: true })}
+                    </span>
+                  </div>
+                </div>
+              ))
+            )}
           </div>
         </div>
 
@@ -172,7 +250,7 @@ export function AccountsForecastPage() {
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem' }}>
             <div>
               <h2 style={{ fontSize: '0.98rem', fontWeight: 600, color: 'var(--ink)' }}>
-                Monthly Bill Deadlines &amp; Alerts
+                Monthly Bills
               </h2>
               <p style={{ fontSize: '0.75rem', color: 'var(--ink-muted)' }}>
                 Unpaid remaining:{' '}
@@ -193,6 +271,16 @@ export function AccountsForecastPage() {
           </div>
 
           <div className="stack-sm">
+            {unpaidBills.length === 0 && (
+              <div className="empty-state-card" style={{ minHeight: 140 }}>
+                <div style={{ fontSize: '0.84rem', fontWeight: 600, color: 'var(--ink)' }}>
+                  No unpaid bills scheduled
+                </div>
+                <p style={{ fontSize: '0.75rem', color: 'var(--ink-muted)' }}>
+                  Add recurring rent, internet, or utility deadlines to get automated coverage alerts.
+                </p>
+              </div>
+            )}
             {unpaidBills.map((bill) => {
               const acc = state.accounts.find((a) => a.id === bill.accountId) ?? state.accounts[0];
               const diff = bill.dueDay - state.dayOfMonth;
@@ -226,7 +314,7 @@ export function AccountsForecastPage() {
                           {diff === 0 ? 'Due Today' : diff === 1 ? 'Tomorrow' : `In ${diff}d`}
                         </span>
                       ) : (
-                        <span className="status-pill neutral tabular-num">Dec {bill.dueDay}</span>
+                        <span className="status-pill neutral tabular-num">{shortMonth} {bill.dueDay}</span>
                       )}
                       {isLowBal && <span className="status-pill solid-danger">Low Balance</span>}
                     </div>
@@ -300,7 +388,7 @@ export function AccountsForecastPage() {
                     }}
                   >
                     <span>
-                      {b.name} · Settled (Due Dec {b.dueDay})
+                      {b.name} · Settled (Due {shortMonth} {b.dueDay})
                     </span>
                     <span className="tabular-num" style={{ fontWeight: 600 }}>
                       {formatAmt(b.amountCents)}

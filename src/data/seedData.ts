@@ -32,6 +32,8 @@ export const BANK_CATALOG: BankTemplate[] = [
   { key: 'gcash', label: 'GCash', defaultName: 'GCash Wallet', defaultType: 'ewallet', last4: '7720', network: 'visa' },
   { key: 'maya', label: 'Maya', defaultName: 'Maya High-Yield Savings', defaultType: 'savings', last4: '9014', network: 'mastercard' },
   { key: 'bdo', label: 'BDO', defaultName: 'BDO Rewards Card', defaultType: 'credit', last4: '3319', network: 'visa' },
+  { key: 'maribank', label: 'MariBank', defaultName: 'MariBank Savings', defaultType: 'savings', last4: '5418', network: 'mastercard' },
+  { key: 'gotyme', label: 'GoTyme', defaultName: 'GoTyme Go Save', defaultType: 'savings', last4: '8824', network: 'visa' },
   { key: 'unionbank', label: 'UnionBank', defaultName: 'UnionBank Checking', defaultType: 'checking', last4: '6104', network: 'visa' },
   { key: 'metrobank', label: 'Metrobank', defaultName: 'Metrobank Payroll', defaultType: 'checking', last4: '2208', network: 'mastercard' },
   { key: 'chase', label: 'Chase', defaultName: 'Chase Total Checking', defaultType: 'checking', last4: '3104', network: 'visa' },
@@ -62,6 +64,7 @@ export interface VerdantStoreState {
   installments: Installment[];
   receivables: Receivable[];
   transactions: Transaction[];
+  deletedTransactionImportHashes?: string[];
   budgets: Budget[];
   goals: SavingsGoal[];
   debts: Debt[];
@@ -69,6 +72,56 @@ export interface VerdantStoreState {
   actionPlans: ActionPlan[];
   messages: CoachMessage[];
   dismissedAlertIds: string[];
+}
+
+export function createEmptyUserState(profile: Partial<UserProfile>): VerdantStoreState {
+  const now = new Date();
+  const year = now.getFullYear();
+  const monthIdx = now.getMonth();
+  const activeMonth = `${year}-${String(monthIdx + 1).padStart(2, '0')}`;
+  const dayOfMonth = now.getDate();
+  const daysInMonth = new Date(year, monthIdx + 1, 0).getDate();
+  const displayName = profile.displayName?.trim() || 'Member';
+
+  return {
+    activeMonth,
+    dayOfMonth,
+    daysInMonth,
+    profile: {
+      id: profile.id ?? `user-${Date.now()}`,
+      displayName,
+      email: profile.email,
+      currency: profile.currency ?? 'USD',
+      monthlyIncomeCents: profile.monthlyIncomeCents ?? 0,
+      budgetStyle: profile.budgetStyle ?? '50_30_20',
+      coachTone: profile.coachTone ?? 'balanced',
+      onboardingCompleted: profile.onboardingCompleted ?? false,
+      legalAcceptedAt: profile.legalAcceptedAt,
+      legalVersion: profile.legalVersion,
+    },
+    categories: DEFAULT_CATEGORIES,
+    accounts: [],
+    bills: [],
+    expectedIncome: [],
+    installments: [],
+    receivables: [],
+    transactions: [],
+    budgets: [],
+    goals: [],
+    debts: [],
+    insights: [],
+    actionPlans: [],
+    messages: [
+      {
+        id: 'msg-welcome',
+        role: 'assistant',
+        modelUsed: 'Verdant Private AI Coach',
+        content: `Welcome to your private Verdant workspace, **${displayName}**!\n\nYour account starts empty and isolated to your profile.\n\n**Getting started:**\n1. Click **Connect Bank** to add BPI, MariBank, GoTyme, GCash, Maya, BDO, or a Cash wallet in your preferred currency.\n2. Use **Quick Log** or **Record** to track income and expenses.\n3. Schedule monthly bills to track upcoming due dates and balances.\n\nAsk me anything about budgeting, affordability, or debt payoff whenever you are ready.`,
+        createdAt: now.toISOString(),
+      },
+    ],
+    dismissedAlertIds: [],
+  };
 }
 
 export function createInitialSandboxState(): VerdantStoreState {
@@ -196,7 +249,7 @@ export function createInitialSandboxState(): VerdantStoreState {
         role: 'assistant',
         modelUsed: 'Gemini 2.5 Flash · Grounded',
         content:
-          '**Financial Pulse — Dec 16, 2026**\n\nAcross BPI, GCash, and Maya you hold **$14,715.50** in liquid funds, projecting **$16,893.50** by Dec 31 after **$722.00** in remaining bills/installments and your **$2,900.00** Dec 30 payroll.\n\n**Items needing attention:**\n1. **Fiber Home Internet ($79.00)** is 2 days past its Dec 14 deadline on BPI.\n2. **BDO Card Minimum Due ($125.00)** is due today (Dec 16).\n3. **GCash Wallet (•••• 7720)** holds $185.00 against $280.00 due Dec 18–19 — a $150 transfer from BPI covers both.',
+          '**Financial Pulse: Dec 16, 2026**\n\nAcross BPI, GCash, and Maya you hold **$14,715.50** in liquid funds, projecting **$16,893.50** by Dec 31 after **$722.00** in remaining bills/installments and your **$2,900.00** Dec 30 payroll.\n\n**Items needing attention:**\n1. **Fiber Home Internet ($79.00)** is 2 days past its Dec 14 deadline on BPI.\n2. **BDO Card Minimum Due ($125.00)** is due today (Dec 16).\n3. **GCash Wallet (•••• 7720)** holds $185.00 against $280.00 due Dec 18–19, and a $150 transfer from BPI covers both.',
         citations: [
           { label: 'Total Liquid Cash', cents: 1471550 },
           { label: 'Projected Dec 31 Cash', cents: 1689350 },

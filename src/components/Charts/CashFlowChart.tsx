@@ -73,7 +73,7 @@ export function CashFlowChart() {
       <div style={{ width: '100%', overflowX: 'auto' }}>
         <svg
           viewBox="0 0 560 220"
-          style={{ width: '100%', minWidth: 380, height: 'auto', display: 'block' }}
+          style={{ width: '100%', height: 'auto', display: 'block' }}
         >
           <line x1="60" y1="22" x2="544" y2="22" stroke="var(--chart-grid)" strokeDasharray="3 3" />
           <text x="52" y="26" textAnchor="end" fill="var(--chart-label)" fontSize="11.5">

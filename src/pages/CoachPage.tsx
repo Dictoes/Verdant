@@ -7,6 +7,7 @@ export function CoachPage() {
     state,
     sendCoachMessage,
     isCoachThinking,
+    coachQuota,
     refreshInsights,
     updateInsightStatus,
     generatePlan,
@@ -34,34 +35,40 @@ export function CoachPage() {
         <div>
           <h1 className="page-title">AI Financial Coach</h1>
           <p className="page-subtitle">
-            Answers backed by deterministic ledger calculations and live bill coverage checks
+            Budgeting answers based on your accounts and bills.
           </p>
         </div>
 
-        <div className="seg-tabs">
+        <div className="seg-tabs" role="tablist" aria-label="AI Coach views">
           <button
             id="coach-subtab-chat"
             type="button"
+            role="tab"
+            aria-selected={subTab === 'chat'}
             className={`seg-tab ${subTab === 'chat' ? 'active' : ''}`}
             onClick={() => setSubTab('chat')}
           >
-            Coach Chat
+            Chat
           </button>
           <button
             id="coach-subtab-insights"
             type="button"
+            role="tab"
+            aria-selected={subTab === 'insights'}
             className={`seg-tab ${subTab === 'insights' ? 'active' : ''}`}
             onClick={() => setSubTab('insights')}
           >
-            Proactive Insights ({activeInsightsCount})
+            Insights ({activeInsightsCount})
           </button>
           <button
             id="coach-subtab-plans"
             type="button"
+            role="tab"
+            aria-selected={subTab === 'plans'}
             className={`seg-tab ${subTab === 'plans' ? 'active' : ''}`}
             onClick={() => setSubTab('plans')}
           >
-            Action Plans
+            Plans
           </button>
         </div>
       </div>
@@ -93,30 +100,30 @@ export function CoachPage() {
               <button
                 type="button"
                 className="chip-btn"
+                onClick={() => void sendCoachMessage('List my accounts')}
+              >
+                My balances
+              </button>
+              <button
+                type="button"
+                className="chip-btn"
+                onClick={() => void sendCoachMessage('Add 1,500 pesos on my GCash')}
+              >
+                Add 1,500 to GCash
+              </button>
+              <button
+                type="button"
+                className="chip-btn"
                 onClick={() => void sendCoachMessage('Check my upcoming bill deadlines and bank balances.')}
               >
-                Bill coverage briefing
+                Upcoming bills
               </button>
               <button
                 type="button"
                 className="chip-btn"
-                onClick={() => void sendCoachMessage('Can I afford a $600 laptop this month?')}
+                onClick={() => void sendCoachMessage('What can you do?')}
               >
-                Can I afford a $600 laptop?
-              </button>
-              <button
-                type="button"
-                className="chip-btn"
-                onClick={() => void sendCoachMessage('Where is my money leaking this month?')}
-              >
-                Where am I leaking money?
-              </button>
-              <button
-                type="button"
-                className="chip-btn"
-                onClick={() => void sendCoachMessage('How much do people owe me right now?')}
-              >
-                Pending receivables
+                What can you do?
               </button>
             </div>
 
@@ -127,7 +134,7 @@ export function CoachPage() {
                 className="input-dark"
                 value={draft}
                 onChange={(e) => setDraft(e.target.value)}
-                placeholder="Ask about affordability, bills, subscriptions, or debt payoff..."
+                placeholder="Ask about your account or give a command (e.g. Add 1,500 pesos on my GCash)..."
               />
               <button
                 id="coach-page-send"
@@ -140,9 +147,24 @@ export function CoachPage() {
               </button>
             </form>
 
-            <div style={{ fontSize: '0.7rem', color: 'var(--ink-faint)' }}>
-              Educational budgeting &amp; planning coach grounded in deterministic math — not
-              licensed financial, tax, or legal advice.
+            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem' }}>
+              <span style={{ fontSize: '0.7rem', color: 'var(--ink-faint)' }}>
+                For budgeting and planning only. Not financial, tax, or legal advice.
+              </span>
+              {coachQuota && (
+                <span
+                  id="coach-quota-badge"
+                  className={`coach-quota-pill tabular-num ${
+                    coachQuota.remaining === 0
+                      ? 'empty'
+                      : coachQuota.remaining <= 5
+                        ? 'low'
+                        : ''
+                  }`}
+                >
+                  {coachQuota.remaining} / {coachQuota.limit} AI replies left today
+                </span>
+              )}
             </div>
           </div>
         </div>

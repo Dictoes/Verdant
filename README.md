@@ -1,33 +1,56 @@
 # Verdant — Personal Finance & AI Coach
 
-Verdant is a full-stack personal finance web application built with **React 19**, **TypeScript**, **Vite**, **Vanilla CSS**, and a **Supabase + Google Gemini** backend. It runs immediately out of the box in **Local Sandbox Mode** (browser `localStorage` + deterministic financial math) and upgrades seamlessly to authenticated cloud sync when Supabase credentials are configured.
+Verdant is a personal-finance web application built with React, TypeScript, and Vite. Its default Local Sandbox Mode stores data in browser `localStorage`; cloud mode uses Neon Postgres, Better Auth, Vercel Functions, and Resend.
 
-## Key Features
-- **Mirrored Bank & Wallet Accounts**: Track balances across **BPI**, **BDO**, **GCash**, **Maya**, **UnionBank**, **Metrobank**, **Chase**, and **Cash** with inline SVG bank logos — zero real bank passwords required.
-- **Automated Monthly Bill Deadline Alerts**: Tracks overdue bills, upcoming due dates, and per-account funding gaps before bills hit.
-- **Unified Cashflow Forecast & Quick Log**: Natural-language command bar (`"Starbucks 6.50"`, `"Paid Fiber Internet 79"`, `"Transfer 150 to GCash"`, `"Lent Alex 45"`) with instant Coach Impact feedback.
-- **Smart CSV Statement Sync**: 3-step RFC-4180 CSV importer with auto-categorization and duplicate hash protection.
-- **Budgets, Savings Goals, 0% Installments & Debt Payoff Simulator**: 50/30/20 allocation tracking, Day-of-Month burn-rate pace markers, lending receivables, and Avalanche vs. Snowball debt payoff modeling.
-- **Grounded AI Financial Coach**: Affordability checks, proactive insights, and action plans backed by verifiable integer-cent audit trails.
-- **Clean Daylight & Dark Slate UI**: Light-first SaaS dashboard with a persisted Dark Slate theme toggle and multi-currency formatting (`USD`, `PHP`, `EUR`, `GBP`, `CAD`, `AUD`, `JPY`, `SGD`).
+## Features
 
-## Quick Start (Local)
+- Mirrored bank and wallet account balances, transactions, bills, budgets, goals, installments, receivables, and debts.
+- CSV importing, duplicate detection, cashflow forecasts, and deterministic financial calculations using integer cents.
+- Optional Gmail read-only sync to detect receipts and payment alerts. Email matches are candidates for Verdant's ledger only; Verdant never initiates bank transfers or charges.
+- AI financial coaching through a server-side Gemini endpoint, with a deterministic local fallback.
+- Responsive light and dark themes with multi-currency formatting.
+
+## Local Sandbox
 
 ```bash
 npm install
 npm run dev
 ```
 
-Open the local URL printed by Vite (typically `http://localhost:5173`).
+Open the local URL printed by Vite (typically `http://localhost:5173`). Without cloud configuration, the app remains in Local Sandbox Mode.
 
-## Available Scripts
+## Neon Cloud Setup
 
-- `npm run dev` — Start Vite development server
-- `npm run build` — Typecheck (`tsc -b`) and build production bundle
-- `npm run typecheck` — Run TypeScript project checks
-- `npm test -- --run` — Run Vitest unit tests
-- `npm run lint` — Run Oxlint checks
+1. Create a Neon Postgres project and copy its pooled `DATABASE_URL`.
+2. Copy `.env.example` to `.env.local`; fill in `DATABASE_URL`, `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, and `APP_ORIGIN`. Do not put secrets in `VITE_` variables or commit `.env.local`.
+3. In the Neon SQL Editor, run [`neon/migrations/0001_initial.sql`](./neon/migrations/0001_initial.sql).
+4. Email verification is disabled. Resend is optional and is only needed for password-reset emails.
+5. Set `VITE_NEON_AUTH_ENABLED=true`, then start Vite again. The local Vite middleware serves the `/api` endpoints during development.
+6. For Vercel, add the same server environment variables in the project settings. Set `BETTER_AUTH_URL` and `APP_ORIGIN` to the deployed origin, then deploy the project.
 
-## Optional: Live Supabase & Gemini Setup
+## Optional Gmail Read-Only Sync
 
-See [`supabase/README.md`](./supabase/README.md) and [`.env.example`](./.env.example) to connect a live Supabase project (`0001_initial_schema.sql` with Row-Level Security) and deploy the `ai-coach` and `ai-insights` Gemini Edge Functions.
+Configure these server environment variables: `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GMAIL_OAUTH_REDIRECT_URL`, and a unique `GMAIL_TOKEN_ENCRYPTION_KEY`. In Google Cloud, enable the Gmail API, configure the OAuth consent screen, and add this exact authorized redirect URI:
+
+```text
+https://YOUR_DEPLOYED_HOST/api/gmail/callback
+```
+
+For local development, use `http://localhost:5173/api/gmail/callback` and configure the local values in `.env.local`. Google access is read-only. Refresh tokens are encrypted server-side; raw email bodies are not retained.
+
+On Vercel, configure a strong `CRON_SECRET` to enable the daily scheduled sync in `vercel.json`. The app also checks for new email while an authenticated user has Verdant open.
+
+## Existing Data and Account Caveats
+
+- The first Neon sign-in imports one matching browser-local finance snapshot by email. The original local snapshot is kept in the browser as a backup.
+- Data that exists only in a remote Supabase project is not automatically transferred. Export it separately before closing or changing that project.
+- Existing Supabase passwords cannot be carried over; users create a new Better Auth password.
+- Better Auth and Gmail endpoints require configured server-side secrets and a reachable Neon database; these live integrations cannot be validated with placeholder values.
+
+## Scripts
+
+- `npm run dev` — Start the Vite development server.
+- `npm run build` — Typecheck and create the production bundle.
+- `npm run typecheck` — Run TypeScript project checks.
+- `npm test -- --run` — Run Vitest.
+- `npm run lint` — Run Oxlint.

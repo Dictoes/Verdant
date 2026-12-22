@@ -75,4 +75,52 @@ describe('fallbackCoach', () => {
     expect(iouReply.content).toContain('Marco Reyes');
     expect(iouReply.citations.some((c) => c.cents === 20200)).toBe(true);
   });
+
+  it('answers specific account balance queries and blocks off-topic questions', () => {
+    const seed = createInitialSandboxState();
+    const snap = computeFinancialSnapshot({
+      month: seed.activeMonth,
+      dayOfMonth: seed.dayOfMonth,
+      daysInMonth: seed.daysInMonth,
+      accounts: seed.accounts,
+      transactions: seed.transactions,
+      budgets: seed.budgets,
+      bills: seed.bills,
+      installments: seed.installments,
+      expectedIncome: seed.expectedIncome,
+      receivables: seed.receivables,
+      goals: seed.goals,
+      debts: seed.debts,
+    });
+    const recurring = detectRecurringCharges(seed.transactions);
+
+    const gcashReply = generateFallbackCoachReply(
+      'How much do I have on GCash?',
+      snap,
+      seed.debts,
+      seed.receivables,
+      recurring,
+      'USD',
+      {
+        accounts: seed.accounts,
+        transactions: seed.transactions,
+        bills: seed.bills,
+        goals: seed.goals,
+        installments: seed.installments,
+        profile: seed.profile,
+      },
+    );
+    expect(gcashReply.content).toContain('GCash Balance');
+    expect(gcashReply.content).toContain('$185.00');
+
+    const offTopic = generateFallbackCoachReply(
+      'Who won the 2022 World Cup?',
+      snap,
+      seed.debts,
+      seed.receivables,
+      recurring,
+      'USD',
+    );
+    expect(offTopic.content).toContain('only answer questions and run actions inside your Verdant account');
+  });
 });

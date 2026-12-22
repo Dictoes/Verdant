@@ -6,5 +6,8 @@ export default defineConfig({
   test: {
     environment: 'jsdom',
     globals: true,
+    env: {
+      VITE_NEON_AUTH_ENABLED: 'false',
+    },
   },
 })

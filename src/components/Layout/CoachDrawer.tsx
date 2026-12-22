@@ -10,6 +10,7 @@ export function CoachDrawer() {
     closeCoachDrawer,
     sendCoachMessage,
     isCoachThinking,
+    coachQuota,
   } = useFinance();
 
   const [draft, setDraft] = useState('');
@@ -47,12 +48,11 @@ export function CoachDrawer() {
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
               <span style={{ fontSize: '1rem', fontWeight: 600, color: 'var(--ink)' }}>
-                Verdant AI Coach
+                AI Coach
               </span>
-              <span className="status-pill positive">Grounded Math</span>
             </div>
             <p style={{ fontSize: '0.75rem', color: 'var(--ink-muted)', marginTop: '0.2rem' }}>
-              Gemini 2.5 Flash · Live ledger &amp; bill context
+              Based on your accounts and bills
             </p>
           </div>
           <button
@@ -92,23 +92,23 @@ export function CoachDrawer() {
             <button
               type="button"
               className="chip-btn"
-              onClick={() => void sendCoachMessage('Check my upcoming bill deadlines and bank balances.')}
+              onClick={() => void sendCoachMessage('List my accounts')}
             >
-              Bill coverage briefing
+              My balances
             </button>
             <button
               type="button"
               className="chip-btn"
-              onClick={() => void sendCoachMessage('Can I afford a $650 flight before payday?')}
+              onClick={() => void sendCoachMessage('Add 1,500 pesos on my GCash')}
             >
-              Afford $650 flight?
+              Add 1,500 to GCash
             </button>
             <button
               type="button"
               className="chip-btn"
-              onClick={() => void sendCoachMessage('How much do people owe me right now?')}
+              onClick={() => void sendCoachMessage('What can you do?')}
             >
-              Money owed to me
+              What can you do?
             </button>
           </div>
 
@@ -119,7 +119,7 @@ export function CoachDrawer() {
               className="input-dark"
               value={draft}
               onChange={(e) => setDraft(e.target.value)}
-              placeholder="Ask about affordability, bills, or debt..."
+              placeholder="Ask about your account or say Add 1,500 pesos on my GCash..."
             />
             <button
               id="drawer-coach-send"
@@ -132,9 +132,23 @@ export function CoachDrawer() {
             </button>
           </form>
 
-          <div style={{ fontSize: '0.6875rem', color: 'var(--ink-faint)', lineHeight: 1.4 }}>
-            Educational budgeting &amp; planning coach grounded in deterministic calculations — not
-            licensed financial, tax, or legal advice.
+          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '0.4rem' }}>
+            <span style={{ fontSize: '0.6875rem', color: 'var(--ink-faint)', lineHeight: 1.4 }}>
+              For budgeting and planning only. Not financial, tax, or legal advice.
+            </span>
+            {coachQuota && (
+              <span
+                className={`coach-quota-pill tabular-num ${
+                  coachQuota.remaining === 0
+                    ? 'empty'
+                    : coachQuota.remaining <= 5
+                      ? 'low'
+                      : ''
+                }`}
+              >
+                {coachQuota.remaining} / {coachQuota.limit} left today
+              </span>
+            )}
           </div>
         </div>
       </aside>

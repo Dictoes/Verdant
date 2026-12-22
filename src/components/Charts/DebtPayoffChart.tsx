@@ -31,10 +31,10 @@ export function DebtPayoffChart({
 
   return (
     <div>
-      <div style={{ width: '100%', overflowX: 'auto' }}>
+      <div style={{ width: '100%' }}>
         <svg
           viewBox="0 0 560 198"
-          style={{ width: '100%', minWidth: 400, height: 'auto', display: 'block' }}
+          style={{ width: '100%', height: 'auto', display: 'block' }}
         >
           <line x1="60" y1="25" x2="538" y2="25" stroke="var(--chart-grid)" strokeDasharray="3 3" />
           <text x="54" y="29" textAnchor="end" fill="var(--chart-label)" fontSize="11.5">
@@ -90,11 +90,11 @@ export function DebtPayoffChart({
       >
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}>
           <span style={{ width: 12, height: 2.5, borderRadius: 2, backgroundColor: 'var(--chart-income)' }} />
-          Avalanche ({avalanche.months} mos · {formatAmt(avalanche.totalInterestCents, { compact: true })} int.)
+          Highest Interest ({avalanche.months} mos · {formatAmt(avalanche.totalInterestCents, { compact: true })} int.)
         </span>
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}>
           <span style={{ width: 12, height: 2.5, borderRadius: 2, backgroundColor: 'var(--chart-snowball)' }} />
-          Snowball ({snowball.months} mos · {formatAmt(snowball.totalInterestCents, { compact: true })} int.)
+          Smallest Debt ({snowball.months} mos · {formatAmt(snowball.totalInterestCents, { compact: true })} int.)
         </span>
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}>
           <span style={{ width: 12, height: 2.5, borderRadius: 2, backgroundColor: 'var(--chart-minonly)' }} />

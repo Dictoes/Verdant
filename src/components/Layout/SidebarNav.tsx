@@ -1,6 +1,7 @@
 import {
   Landmark,
   LayoutGrid,
+  Archive,
   PieChart,
   ReceiptText,
   Settings,
@@ -19,15 +20,16 @@ const PRIMARY_ITEMS: { id: NavTab; label: string; icon: typeof LayoutGrid }[] = 
   { id: 'home', label: 'Overview', icon: LayoutGrid },
   { id: 'accounts', label: 'Accounts & Bills', icon: Landmark },
   { id: 'ledger', label: 'Transactions', icon: ReceiptText },
+  { id: 'archive', label: 'Archive', icon: Archive },
   { id: 'budgets', label: 'Budgets', icon: PieChart },
   { id: 'goals', label: 'Goals & Debt', icon: Target },
 ];
 
-const INTELLIGENCE_ITEMS: { id: NavTab; label: string; icon: typeof Sparkles }[] = [
+const ASSISTANT_ITEMS: { id: NavTab; label: string; icon: typeof Sparkles }[] = [
   { id: 'coach', label: 'AI Coach', icon: Sparkles },
 ];
 
-const WORKSPACE_ITEMS: { id: NavTab; label: string; icon: typeof Settings }[] = [
+const ACCOUNT_ITEMS: { id: NavTab; label: string; icon: typeof Settings }[] = [
   { id: 'settings', label: 'Settings', icon: Settings },
 ];
 
@@ -37,13 +39,13 @@ export function SidebarNav({ mobileOpen, onClose }: SidebarNavProps) {
     snapshot,
     activeTab,
     setActiveTab,
-    mode,
-    userEmail,
-    setAuthModalOpen,
+    authUser,
     formatAmt,
   } = useFinance();
 
   const alertCount = snapshot.alerts.length;
+  const displayName = state.profile.displayName || authUser?.displayName || 'Member';
+  const initial = displayName.trim().charAt(0).toUpperCase() || 'M';
 
   const handleSelect = (tab: NavTab) => {
     setActiveTab(tab);
@@ -64,7 +66,6 @@ export function SidebarNav({ mobileOpen, onClose }: SidebarNavProps) {
         className={`sidebar ${mobileOpen ? 'open' : ''}`}
         aria-label="Primary sidebar navigation"
       >
-        {/* Brand Header */}
         <div className="sidebar-top-row">
           <button
             id="nav-brand-home"
@@ -105,10 +106,9 @@ export function SidebarNav({ mobileOpen, onClose }: SidebarNavProps) {
           </button>
         </div>
 
-        {/* Grouped Navigation */}
         <nav className="sidebar-nav" aria-label="Workspace sections">
           <div className="sidebar-group">
-            <div className="sidebar-section-label">Overview &amp; Money</div>
+            <div className="sidebar-section-label">Menu</div>
             {PRIMARY_ITEMS.map(({ id, label, icon: Icon }) => (
               <button
                 key={id}
@@ -129,8 +129,8 @@ export function SidebarNav({ mobileOpen, onClose }: SidebarNavProps) {
           </div>
 
           <div className="sidebar-group">
-            <div className="sidebar-section-label">Intelligence</div>
-            {INTELLIGENCE_ITEMS.map(({ id, label, icon: Icon }) => (
+            <div className="sidebar-section-label">Assistant</div>
+            {ASSISTANT_ITEMS.map(({ id, label, icon: Icon }) => (
               <button
                 key={id}
                 id={`nav-tab-${id}`}
@@ -147,8 +147,8 @@ export function SidebarNav({ mobileOpen, onClose }: SidebarNavProps) {
           </div>
 
           <div className="sidebar-group">
-            <div className="sidebar-section-label">Workspace</div>
-            {WORKSPACE_ITEMS.map(({ id, label, icon: Icon }) => (
+            <div className="sidebar-section-label">Account</div>
+            {ACCOUNT_ITEMS.map(({ id, label, icon: Icon }) => (
               <button
                 key={id}
                 id={`nav-tab-${id}`}
@@ -165,11 +165,10 @@ export function SidebarNav({ mobileOpen, onClose }: SidebarNavProps) {
           </div>
         </nav>
 
-        {/* Footer Mirrored Cash & Sandbox Status Card */}
         <div className="sidebar-footer-card">
           <div>
             <div style={{ fontSize: '0.7rem', fontWeight: 500, color: 'var(--ink-muted)' }}>
-              Total Mirrored Cash
+              Total Cash
             </div>
             <div
               className="tabular-num"
@@ -182,22 +181,28 @@ export function SidebarNav({ mobileOpen, onClose }: SidebarNavProps) {
             >
               {formatAmt(snapshot.liquidCashCents)}
             </div>
-            <div style={{ fontSize: '0.7rem', color: 'var(--ink-faint)', marginTop: '0.1rem' }}>
-              {state.accounts.length} mirrored accounts · Private
+            <div style={{ fontSize: '0.68rem', color: 'var(--ink-faint)', marginTop: '0.1rem' }}>
+              {state.accounts.length} account{state.accounts.length === 1 ? '' : 's'}
             </div>
           </div>
 
           <button
-            id="header-auth-btn"
             type="button"
-            className="btn-pill-dark"
-            style={{ width: '100%', padding: '0.42rem 0.7rem', fontSize: '0.74rem' }}
-            onClick={() => {
-              setAuthModalOpen(true);
-              onClose();
-            }}
+            className="sidebar-user-row"
+            onClick={() => handleSelect('settings')}
+            aria-label="Open account settings"
           >
-            {mode === 'supabase' && userEmail ? userEmail.split('@')[0] : 'Sandbox Mode'}
+            <span className="sidebar-user-avatar" aria-hidden="true">
+              {initial}
+            </span>
+            <span style={{ minWidth: 0, flex: 1, textAlign: 'left' }}>
+              <span className="sidebar-user-name" style={{ display: 'block' }}>
+                {displayName}
+              </span>
+              <span className="sidebar-user-email" style={{ display: 'block' }}>
+                {authUser?.email ?? ''}
+              </span>
+            </span>
           </button>
         </div>
       </aside>

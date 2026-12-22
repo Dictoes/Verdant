@@ -1,4 +1,4 @@
-import { Bell, Menu, Moon, Plus, Sparkles, Sun } from 'lucide-react';
+import { Bell, Compass, Eye, EyeOff, Menu, Moon, Sun } from 'lucide-react';
 import { useFinance, type NavTab } from '../../context/FinanceContext';
 import { CURRENCY_LIST } from '../../engine/currency';
 import type { CurrencyCode } from '../../engine/types';
@@ -11,21 +11,20 @@ const TAB_TITLES: Record<NavTab, string> = {
   home: 'Overview',
   accounts: 'Accounts & Bills',
   ledger: 'Transactions',
+  archive: 'Archive',
   budgets: 'Budgets',
   goals: 'Goals & Debt',
   coach: 'AI Coach',
   settings: 'Settings',
 };
 
-const MOBILE_TABS: { id: NavTab; label: string }[] = [
-  { id: 'home', label: 'Overview' },
-  { id: 'accounts', label: 'Accounts' },
-  { id: 'ledger', label: 'Ledger' },
-  { id: 'budgets', label: 'Budgets' },
-  { id: 'goals', label: 'Goals' },
-  { id: 'coach', label: 'AI Coach' },
-  { id: 'settings', label: 'Settings' },
-];
+const SHORT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+function formatHeaderDate(activeMonth: string, dayOfMonth: number): string {
+  const [yStr, mStr] = activeMonth.split('-');
+  const mIdx = Math.max(0, Math.min(11, (Number.parseInt(mStr, 10) || 1) - 1));
+  return `${SHORT_MONTHS[mIdx]} ${dayOfMonth}, ${yStr}`;
+}
 
 export function HeaderNav({ onOpenMobileNav }: HeaderNavProps) {
   const {
@@ -35,10 +34,11 @@ export function HeaderNav({ onOpenMobileNav }: HeaderNavProps) {
     setActiveTab,
     theme,
     toggleTheme,
+    hideBalances,
+    toggleHideBalances,
     setCurrency,
     setAlertsDrawerOpen,
-    setAddTxOpen,
-    openCoachDrawer,
+    startGuide,
   } = useFinance();
 
   const alertCount = snapshot.alerts.length;
@@ -46,7 +46,6 @@ export function HeaderNav({ onOpenMobileNav }: HeaderNavProps) {
   return (
     <header className="top-header">
       <div className="top-header-inner">
-        {/* Left: Mobile drawer button + wordmark OR desktop section breadcrumb */}
         <div className="header-left">
           <button
             type="button"
@@ -54,7 +53,7 @@ export function HeaderNav({ onOpenMobileNav }: HeaderNavProps) {
             onClick={onOpenMobileNav}
             aria-label="Open navigation menu"
           >
-            <Menu size={16} />
+            <Menu size={17} />
           </button>
 
           <button
@@ -70,12 +69,11 @@ export function HeaderNav({ onOpenMobileNav }: HeaderNavProps) {
             <span className="header-breadcrumb-title">{TAB_TITLES[activeTab]}</span>
             <span className="header-breadcrumb-sep" aria-hidden="true">/</span>
             <span className="header-breadcrumb-meta tabular-num">
-              Dec {state.dayOfMonth}, 2026
+              {formatHeaderDate(state.activeMonth, state.dayOfMonth)}
             </span>
           </div>
         </div>
 
-        {/* Right Controls */}
         <div className="header-actions">
           <select
             id="currency-selector"
@@ -92,14 +90,40 @@ export function HeaderNav({ onOpenMobileNav }: HeaderNavProps) {
           </select>
 
           <button
+            id="header-guide-btn"
+            type="button"
+            className="header-guide-btn"
+            onClick={startGuide}
+            title="Open Guide"
+            aria-label="Open Guide"
+          >
+            <Compass size={14} />
+            <span>Guide</span>
+          </button>
+
+          <button
+            id="header-privacy-btn"
+            type="button"
+            className={`icon-circle-btn ${hideBalances ? 'active' : ''}`}
+            onClick={toggleHideBalances}
+            title={hideBalances ? 'Show balances' : 'Hide balances'}
+            aria-label={hideBalances ? 'Show balances' : 'Hide balances'}
+            aria-pressed={hideBalances}
+          >
+            {hideBalances ? <EyeOff size={16} /> : <Eye size={16} />}
+          </button>
+
+          <button
             id="theme-toggle-btn"
             type="button"
             className="icon-circle-btn"
-            onClick={toggleTheme}
+            onClick={(e) => toggleTheme(e)}
             title={theme === 'light' ? 'Switch to dark mode' : 'Switch to light mode'}
             aria-label="Toggle color theme"
           >
-            {theme === 'light' ? <Moon size={16} /> : <Sun size={16} />}
+            <span key={theme} className="theme-icon-swap">
+              {theme === 'light' ? <Moon size={16} /> : <Sun size={16} />}
+            </span>
           </button>
 
           <button
@@ -107,52 +131,13 @@ export function HeaderNav({ onOpenMobileNav }: HeaderNavProps) {
             type="button"
             className="icon-circle-btn"
             onClick={() => setAlertsDrawerOpen(true)}
-            title="Bill Deadline Alerts"
+            title="Bill alerts"
             aria-label="Open bill alerts"
           >
             <Bell size={16} />
             {alertCount > 0 && <span className="bell-badge tabular-num">{alertCount}</span>}
           </button>
-
-          <button
-            id="header-ask-coach-btn"
-            type="button"
-            className="btn-pill-outline"
-            onClick={() => openCoachDrawer()}
-            title="Ask AI Coach"
-            aria-label="Ask AI Coach"
-          >
-            <Sparkles size={14} />
-            <span className="hide-mobile">Ask AI</span>
-          </button>
-
-          <button
-            type="button"
-            className="btn-pill-cta hide-mobile"
-            style={{ padding: '0.48rem 0.9rem', fontSize: '0.78rem' }}
-            onClick={() => setAddTxOpen(true)}
-          >
-            <Plus size={14} />
-            <span>Record</span>
-          </button>
         </div>
-      </div>
-
-      {/* Tablet & Mobile Horizontal Nav Strip */}
-      <div className="mobile-nav-strip">
-        <nav className="mobile-nav-inner" aria-label="Mobile navigation">
-          {MOBILE_TABS.map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              className={`mobile-nav-pill ${activeTab === tab.id ? 'active' : ''}`}
-              onClick={() => setActiveTab(tab.id)}
-            >
-              {tab.label}
-              {tab.id === 'accounts' && alertCount > 0 ? ` (${alertCount})` : ''}
-            </button>
-          ))}
-        </nav>
       </div>
     </header>
   );

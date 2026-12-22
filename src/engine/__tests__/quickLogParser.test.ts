@@ -43,4 +43,39 @@ describe('quickLogParser', () => {
       person: 'Alex',
     });
   });
+
+  it('extracts MariBank and GoTyme account hints and strips bank suffixes', () => {
+    const mari = parseQuickLogInput('Coffee 5.50 on MariBank');
+    expect(mari).toEqual({
+      kind: 'transaction',
+      type: 'expense',
+      amountCents: 550,
+      merchant: 'Coffee',
+      categoryName: 'Dining Out',
+      accountHint: 'maribank',
+    });
+
+    const gotyme = parseQuickLogInput('Groceries 45 via GoTyme');
+    expect(gotyme).toEqual({
+      kind: 'transaction',
+      type: 'expense',
+      amountCents: 4500,
+      merchant: 'Groceries',
+      categoryName: 'Groceries',
+      accountHint: 'gotyme',
+    });
+  });
+
+  it('parses affordability check commands', () => {
+    expect(parseQuickLogInput('afford 3500 shoes')).toEqual({
+      kind: 'affordability',
+      amountCents: 350000,
+      label: 'Shoes',
+    });
+    expect(parseQuickLogInput('can I afford 12k laptop?')).toEqual({
+      kind: 'affordability',
+      amountCents: 1200000,
+      label: 'Laptop',
+    });
+  });
 });

@@ -1,42 +1,79 @@
+import {
+  CheckCircle2,
+  ChevronRight,
+  Download,
+  FileText,
+  Lock,
+  LogOut,
+  ShieldCheck,
+  Trash2,
+} from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { useFinance } from '../context/FinanceContext';
-import { CURRENCY_LIST, parseToCents } from '../engine/currency';
-import type { CoachTone, CurrencyCode } from '../engine/types';
-import { isSupabaseConfigured } from '../lib/supabase';
-import { exportTransactionsCsv } from '../services/financeService';
+import {
+  LEGAL_POLICIES,
+  LEGAL_POLICY_ORDER,
+  LEGAL_VERSION,
+  type LegalPolicyKey,
+} from '../data/legalPolicies';
+import {
+  CURRENCY_CATALOG,
+  parseCurrencyToUsdBaseCents,
+  usdBaseCentsToCurrencyAmount,
+} from '../engine/currency';
+import type { CoachTone } from '../engine/types';
+import {
+  exportMonthlySummaryReport,
+  exportTransactionsCsv,
+} from '../services/financeService';
+import { GmailExpenseSync } from '../components/Settings/GmailExpenseSync';
+
+const POLICY_ICONS: Record<LegalPolicyKey, typeof ShieldCheck> = {
+  privacy: ShieldCheck,
+  'terms-conditions': FileText,
+  'data-security': Lock,
+  'terms-of-use': CheckCircle2,
+};
 
 export function SettingsPage() {
   const {
     state,
-    theme,
-    setTheme,
-    mode,
+    snapshot,
+    authUser,
     userEmail,
     updateProfile,
-    resetDemoData,
+    signOut,
+    deleteAccount,
+    openLegalModal,
     showToast,
-    setAuthModalOpen,
   } = useFinance();
 
+  const currency = state.profile.currency;
+  const currencyMeta = CURRENCY_CATALOG[currency] ?? CURRENCY_CATALOG.USD;
   const [displayName, setDisplayName] = useState(state.profile.displayName);
-  const [monthlyIncome, setMonthlyIncome] = useState(
-    String(Math.round(state.profile.monthlyIncomeCents / 100)),
+  const [monthlyIncome, setMonthlyIncome] = useState(() =>
+    usdBaseCentsToCurrencyAmount(state.profile.monthlyIncomeCents, currency).toFixed(
+      currencyMeta.decimals,
+    ),
   );
   const [coachTone, setCoachTone] = useState<CoachTone>(state.profile.coachTone);
-  const [currency, setCurrency] = useState<CurrencyCode>(state.profile.currency);
+
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+  const [deletePhrase, setDeletePhrase] = useState('');
+  const [deleting, setDeleting] = useState(false);
 
   const handleSave = (e: FormEvent) => {
     e.preventDefault();
     updateProfile({
       displayName: displayName.trim() || 'Verdant Member',
-      monthlyIncomeCents: Math.max(0, parseToCents(monthlyIncome)),
+      monthlyIncomeCents: Math.max(0, parseCurrencyToUsdBaseCents(monthlyIncome, currency)),
       coachTone,
       currency,
     });
   };
 
   const handleDownloadCsv = () => {
-    const csv = exportTransactionsCsv(state.transactions, state.profile.currency);
+    const csv = exportTransactionsCsv(state.transactions, currency);
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
@@ -47,6 +84,18 @@ export function SettingsPage() {
     showToast('Exported ledger CSV');
   };
 
+  const handleDownloadSummary = () => {
+    const report = exportMonthlySummaryReport(state, snapshot);
+    const blob = new Blob([report], { type: 'text/plain;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `verdant-summary-${state.activeMonth}.txt`;
+    link.click();
+    URL.revokeObjectURL(url);
+    showToast('Exported monthly summary');
+  };
+
   const handleDownloadJson = () => {
     const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
@@ -55,169 +104,277 @@ export function SettingsPage() {
     link.download = `verdant-backup-${state.activeMonth}.json`;
     link.click();
     URL.revokeObjectURL(url);
-    showToast('Exported full JSON backup');
+    showToast('Exported backup JSON');
   };
 
+  const handleDeleteAccount = async () => {
+    if (deletePhrase.trim().toUpperCase() !== 'DELETE') return;
+    setDeleting(true);
+    try {
+      const res = await deleteAccount();
+      if (res.error) {
+        showToast(res.error);
+      } else if (res.warning) {
+        showToast(res.warning);
+      }
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  const acceptedDate = state.profile.legalAcceptedAt ?? authUser?.legalAcceptedAt;
+
   return (
-    <div className="stack-lg fade-in">
+    <div className="settings-shell fade-in">
       <div className="page-header">
         <div>
-          <h1 className="page-title">Settings &amp; Backend Diagnostics</h1>
-          <p className="page-subtitle">
-            Customize appearance, currency, AI coach tone, data backups, and Supabase sync
-          </p>
+          <h1 className="page-title">Settings</h1>
+          <p className="page-subtitle">Profile, account, data exports, and legal policies</p>
         </div>
       </div>
 
-      <div className="split-12">
-        <form onSubmit={handleSave} className="surface-card col-span-6 stack-sm">
-          <h2 style={{ fontSize: '0.98rem', fontWeight: 600, color: 'var(--ink)' }}>
-            Preferences &amp; Multi-Currency
-          </h2>
+      {/* Profile */}
+      <section className="settings-section">
+        <div className="settings-section-head">
+          <h2 className="settings-section-title">Profile</h2>
+        </div>
 
-          <div>
-            <div className="field-label">Appearance</div>
-            <div className="seg-tabs">
-              <button
-                id="settings-theme-light"
-                type="button"
-                className={`seg-tab ${theme === 'light' ? 'active' : ''}`}
-                onClick={() => setTheme('light')}
-              >
-                Clean Daylight
-              </button>
-              <button
-                id="settings-theme-dark"
-                type="button"
-                className={`seg-tab ${theme === 'dark' ? 'active' : ''}`}
-                onClick={() => setTheme('dark')}
-              >
-                Dark Slate
-              </button>
-            </div>
-          </div>
-
-          <div>
-            <label className="field-label" htmlFor="settings-display-name">
-              Display Name
-            </label>
-            <input
-              id="settings-display-name"
-              className="input-dark"
-              value={displayName}
-              onChange={(e) => setDisplayName(e.target.value)}
-            />
-          </div>
-
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
+        <form onSubmit={handleSave} className="settings-group">
+          <div className="settings-form-body stack-sm">
             <div>
-              <label className="field-label" htmlFor="settings-currency">
-                Display Currency
-              </label>
-              <select
-                id="settings-currency"
-                className="input-dark"
-                value={currency}
-                onChange={(e) => setCurrency(e.target.value as CurrencyCode)}
-              >
-                {CURRENCY_LIST.map((c) => (
-                  <option key={c.code} value={c.code}>
-                    {c.code} ({c.symbol}) — {c.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className="field-label" htmlFor="settings-income">
-                Monthly Income Baseline (USD)
+              <label className="field-label" htmlFor="settings-display-name">
+                Display Name
               </label>
               <input
-                id="settings-income"
-                type="number"
-                className="input-dark tabular-num"
-                value={monthlyIncome}
-                onChange={(e) => setMonthlyIncome(e.target.value)}
+                id="settings-display-name"
+                className="input-dark"
+                value={displayName}
+                onChange={(e) => setDisplayName(e.target.value)}
               />
+            </div>
+
+            <div className="form-row-2">
+              <div>
+                <label className="field-label" htmlFor="settings-income">
+                  Monthly Income ({currency})
+                </label>
+                <input
+                  id="settings-income"
+                  type="number"
+                  min="0"
+                  step={currencyMeta.decimals === 0 ? '1' : '0.01'}
+                  className="input-dark tabular-num"
+                  value={monthlyIncome}
+                  onChange={(e) => setMonthlyIncome(e.target.value)}
+                />
+              </div>
+
+              <div>
+                <label className="field-label" htmlFor="settings-tone">
+                  AI Coach Tone
+                </label>
+                <select
+                  id="settings-tone"
+                  className="input-dark"
+                  value={coachTone}
+                  onChange={(e) => setCoachTone(e.target.value as CoachTone)}
+                >
+                  <option value="balanced">Balanced</option>
+                  <option value="direct">Direct</option>
+                  <option value="encouraging">Encouraging</option>
+                </select>
+              </div>
             </div>
           </div>
 
-          <div>
-            <label className="field-label" htmlFor="settings-tone">
-              AI Coach Tone
-            </label>
-            <select
-              id="settings-tone"
-              className="input-dark"
-              value={coachTone}
-              onChange={(e) => setCoachTone(e.target.value as CoachTone)}
-            >
-              <option value="balanced">Balanced (Clear &amp; Analytical)</option>
-              <option value="direct">Direct (Concise Numbers First)</option>
-              <option value="encouraging">Encouraging (Supportive Coaching)</option>
-            </select>
-          </div>
-
-          <div style={{ paddingTop: '0.4rem' }}>
+          <div className="settings-row settings-form-footer">
+            <span className="settings-row-desc">
+              Currency and theme are in the top bar.
+            </span>
             <button id="settings-save-btn" type="submit" className="btn-pill-cta">
-              Save Preferences
+              Save Changes
             </button>
           </div>
         </form>
+      </section>
 
-        <div className="col-span-6 stack-md">
-          <div className="surface-card stack-sm">
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem' }}>
-              <h2 style={{ fontSize: '0.98rem', fontWeight: 600, color: 'var(--ink)' }}>
-                Supabase &amp; Gemini Status
-              </h2>
-              <span className={`status-pill ${isSupabaseConfigured ? 'positive' : 'warning'}`}>
-                {mode === 'supabase'
-                  ? 'Live Supabase Connected'
-                  : isSupabaseConfigured
-                    ? 'Ready to Sign In'
-                    : 'Local Sandbox Mode'}
-              </span>
-            </div>
-            <p style={{ fontSize: '0.78rem', color: 'var(--ink-muted)', lineHeight: 1.55 }}>
-              {mode === 'supabase' && userEmail
-                ? `Signed in as ${userEmail}. All tables enforce PostgreSQL Row Level Security and Gemini calls run through Supabase Edge Functions.`
-                : 'No Supabase env keys detected yet — running seamlessly with local storage and deterministic fallback math. Follow supabase/README.md to push 0001_initial_schema.sql, set GEMINI_API_KEY in Edge Function secrets, and deploy ai-coach & ai-insights.'}
-            </p>
-            <div>
-              <button
-                type="button"
-                className="btn-pill-dark"
-                onClick={() => setAuthModalOpen(true)}
-              >
-                {mode === 'supabase' ? 'Manage Session' : 'Open Auth / Connection Info'}
-              </button>
-            </div>
-          </div>
+      {/* Account */}
+      <section className="settings-section">
+        <div className="settings-section-head">
+          <h2 className="settings-section-title">Account</h2>
+        </div>
 
-          <div className="surface-card stack-sm">
-            <h2 style={{ fontSize: '0.98rem', fontWeight: 600, color: 'var(--ink)' }}>
-              Data Portability &amp; Demo Reset
-            </h2>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem' }}>
-              <button type="button" className="btn-pill-dark" onClick={handleDownloadCsv}>
-                Export Ledger CSV
-              </button>
-              <button type="button" className="btn-pill-dark" onClick={handleDownloadJson}>
-                Export JSON Backup
-              </button>
-              <button
-                id="reset-demo-btn"
-                type="button"
-                className="btn-pill-dark"
-                style={{ borderColor: 'var(--coral-border)', color: 'var(--coral-text)', background: 'var(--coral-soft)' }}
-                onClick={resetDemoData}
-              >
-                Reset Demo Data
-              </button>
+        <div className="settings-group">
+          <div className="settings-row">
+            <div className="settings-row-text">
+              <div className="settings-row-title">Signed in</div>
+              <div className="settings-row-desc">{userEmail}</div>
             </div>
+            <button
+              id="settings-signout-btn"
+              type="button"
+              className="btn-pill-dark"
+              onClick={() => void signOut()}
+            >
+              <LogOut size={14} />
+              <span>Sign Out</span>
+            </button>
           </div>
         </div>
-      </div>
+      </section>
+
+      <GmailExpenseSync />
+
+      {/* Data & Privacy */}
+      <section className="settings-section">
+        <div className="settings-section-head">
+          <h2 className="settings-section-title">Data &amp; Privacy</h2>
+        </div>
+
+        <div className="settings-group">
+          <button
+            type="button"
+            className="settings-row-btn"
+            onClick={handleDownloadCsv}
+          >
+            <div className="settings-row-leading">
+              <Download size={16} className="settings-row-icon" />
+              <div className="settings-row-text">
+                <div className="settings-row-title">Export Ledger (CSV)</div>
+                <div className="settings-row-desc">Download your transactions as a spreadsheet</div>
+              </div>
+            </div>
+            <ChevronRight size={16} className="settings-row-chevron" />
+          </button>
+
+          <button
+            id="settings-export-summary-btn"
+            type="button"
+            className="settings-row-btn"
+            onClick={handleDownloadSummary}
+          >
+            <div className="settings-row-leading">
+              <FileText size={16} className="settings-row-icon" />
+              <div className="settings-row-text">
+                <div className="settings-row-title">Export Monthly Summary</div>
+                <div className="settings-row-desc">Download a clean snapshot for {state.activeMonth}</div>
+              </div>
+            </div>
+            <ChevronRight size={16} className="settings-row-chevron" />
+          </button>
+
+          <button
+            type="button"
+            className="settings-row-btn"
+            onClick={handleDownloadJson}
+          >
+            <div className="settings-row-leading">
+              <Download size={16} className="settings-row-icon" />
+              <div className="settings-row-text">
+                <div className="settings-row-title">Export Backup (JSON)</div>
+                <div className="settings-row-desc">Save a complete backup of your account</div>
+              </div>
+            </div>
+            <ChevronRight size={16} className="settings-row-chevron" />
+          </button>
+
+          <button
+            id="delete-account-open-btn"
+            type="button"
+            className="settings-row-btn danger"
+            onClick={() => {
+              setConfirmDeleteOpen((prev) => !prev);
+              setDeletePhrase('');
+            }}
+          >
+            <div className="settings-row-leading">
+              <Trash2 size={16} className="settings-row-icon" />
+              <div className="settings-row-text">
+                <div className="settings-row-title">Delete Account</div>
+                <div className="settings-row-desc">Permanently erase your account and all data</div>
+              </div>
+            </div>
+            <ChevronRight size={16} className="settings-row-chevron" />
+          </button>
+
+          {confirmDeleteOpen && (
+            <div className="settings-delete-panel fade-in">
+              <div className="settings-row-title" style={{ color: 'var(--coral-text)' }}>
+                Type DELETE to confirm
+              </div>
+              <p className="settings-row-desc">
+                This permanently removes your account and cannot be undone.
+              </p>
+              <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', marginTop: '0.25rem' }}>
+                <input
+                  id="delete-account-confirm-input"
+                  type="text"
+                  className="input-dark"
+                  style={{ maxWidth: 180 }}
+                  value={deletePhrase}
+                  onChange={(e) => setDeletePhrase(e.target.value)}
+                  placeholder="DELETE"
+                />
+                <button
+                  id="delete-account-confirm-btn"
+                  type="button"
+                  className="btn-pill-dark"
+                  disabled={deletePhrase.trim().toUpperCase() !== 'DELETE' || deleting}
+                  style={{
+                    background: 'var(--danger-solid)',
+                    borderColor: 'var(--danger-solid)',
+                    color: '#FFFFFF',
+                  }}
+                  onClick={() => void handleDeleteAccount()}
+                >
+                  {deleting ? 'Deleting...' : 'Confirm Delete'}
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      </section>
+
+      {/* Legal */}
+      <section id="settings-legal-card" className="settings-section">
+        <div className="settings-section-head">
+          <h2 className="settings-section-title">Legal</h2>
+          <span className="settings-section-meta tabular-num">
+            {acceptedDate
+              ? `Accepted ${state.profile.legalVersion ?? LEGAL_VERSION} · ${new Date(acceptedDate).toLocaleDateString()}`
+              : `Version ${LEGAL_VERSION}`}
+          </span>
+        </div>
+
+        <div className="settings-legal-grid">
+          {LEGAL_POLICY_ORDER.map((key) => {
+            const p = LEGAL_POLICIES[key];
+            const Icon = POLICY_ICONS[key];
+            return (
+              <button
+                key={key}
+                id={`settings-policy-${key}`}
+                type="button"
+                className="settings-legal-card"
+                onClick={() => openLegalModal(key)}
+              >
+                <span className="policy-link-icon">
+                  <Icon size={16} />
+                </span>
+                <span className="settings-row-text" style={{ flex: 1 }}>
+                  <span className="settings-row-title" style={{ display: 'block' }}>
+                    {p.shortLabel}
+                  </span>
+                  <span className="settings-row-desc" style={{ display: 'block' }}>
+                    {p.badge}
+                  </span>
+                </span>
+                <ChevronRight size={15} className="settings-row-chevron" />
+              </button>
+            );
+          })}
+        </div>
+      </section>
     </div>
   );
 }

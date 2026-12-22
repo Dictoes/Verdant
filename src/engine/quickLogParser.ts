@@ -23,6 +23,25 @@ export function parseQuickLogInput(rawInput: string): QuickLogAction | null {
   const amountCents = Math.round(numeric * 100);
   const lower = text.toLowerCase();
 
+  // 0. Affordability check ("afford 3500 shoes", "can I afford 12k laptop?")
+  if (/^(?:can\s+i\s+)?afford\b|^check\s+afford(?:ability)?\b/i.test(lower)) {
+    const cleanedLabel = text
+      .replace(/^(?:can\s+i\s+)?afford\b|^check\s+afford(?:ability)?\b/i, '')
+      .replace(amtMatch[0], '')
+      .replace(/\b(?:a|an|for|this|the|pesos?|php|usd|aed|dirhams?|dollars?|euros?|eur|pounds?|gbp|sgd|jpy|yen|cad|aud)\b/gi, ' ')
+      .replace(/[?!.,]+/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    const label = cleanedLabel
+      ? cleanedLabel.charAt(0).toUpperCase() + cleanedLabel.slice(1)
+      : 'This purchase';
+    return {
+      kind: 'affordability',
+      amountCents,
+      label,
+    };
+  }
+
   // 1. Account Transfer ("Transfer 150 to GCash")
   if (lower.startsWith('transfer')) {
     const toMatch = /\bto\s+([a-z0-9\s]+)$/i.exec(text);
@@ -77,7 +96,7 @@ export function parseQuickLogInput(rawInput: string): QuickLogAction | null {
 
   // Extract optional account hint at end or anywhere in string
   let accountHint: string | undefined;
-  for (const hint of ['bpi', 'bdo', 'gcash', 'maya', 'unionbank', 'metrobank', 'chase', 'cash']) {
+  for (const hint of ['bpi', 'bdo', 'gcash', 'maya', 'maribank', 'gotyme', 'unionbank', 'metrobank', 'chase', 'cash']) {
     if (new RegExp(`\\b${hint}\\b`, 'i').test(lower)) {
       accountHint = hint;
       break;
@@ -86,7 +105,7 @@ export function parseQuickLogInput(rawInput: string): QuickLogAction | null {
 
   const cleanedMerchant = text
     .replace(amtMatch[0], '')
-    .replace(/\b(on|via|from|to)\s+(bpi|bdo|gcash|maya|unionbank|metrobank|chase|cash)\b/gi, '')
+    .replace(/\b(on|via|from|to)\s+(bpi|bdo|gcash|maya|maribank|gotyme|unionbank|metrobank|chase|cash)\b/gi, '')
     .trim();
 
   const merchant = cleanedMerchant

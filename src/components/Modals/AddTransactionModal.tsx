@@ -1,40 +1,71 @@
 import { X } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { useFinance } from '../../context/FinanceContext';
-import { parseToCents } from '../../engine/currency';
+import {
+  CURRENCY_CATALOG,
+  CURRENCY_LIST,
+  parseCurrencyToUsdBaseCents,
+} from '../../engine/currency';
+import type { CurrencyCode } from '../../engine/types';
 
 export function AddTransactionModal() {
-  const { state, addTxOpen, setAddTxOpen, addTransaction, formatAmt } = useFinance();
+  const {
+    state,
+    selectedAccountId,
+    addTxOpen,
+    setAddTxOpen,
+    setConnectBankOpen,
+    addTransaction,
+    formatAmt,
+  } = useFinance();
   const [type, setType] = useState<'expense' | 'income'>('expense');
   const [merchant, setMerchant] = useState('');
   const [amountInput, setAmountInput] = useState('');
+  const [currencyOverride, setCurrencyOverride] = useState<CurrencyCode | null>(null);
   const [categoryName, setCategoryName] = useState('Groceries');
-  const [accountId, setAccountId] = useState(() => state.accounts[0]?.id ?? 'acc1');
+  const [accountOverride, setAccountOverride] = useState<string | null>(null);
   const [occurredOn, setOccurredOn] = useState(
     () => `${state.activeMonth}-${String(state.dayOfMonth).padStart(2, '0')}`,
   );
 
   if (!addTxOpen) return null;
 
+  const hasAccounts = state.accounts.length > 0;
+  const effectiveCurrency = currencyOverride ?? state.profile.currency;
+  const currencyMeta = CURRENCY_CATALOG[effectiveCurrency] ?? CURRENCY_CATALOG.USD;
+  const preferredAccountId = accountOverride ?? selectedAccountId;
+  const effectiveAccountId = state.accounts.some((a) => a.id === preferredAccountId)
+    ? preferredAccountId
+    : (state.accounts[0]?.id ?? '');
+
+  const handleClose = () => {
+    setCurrencyOverride(null);
+    setAccountOverride(null);
+    setAddTxOpen(false);
+  };
+
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
-    const amountCents = parseToCents(amountInput);
+    if (!hasAccounts || !effectiveAccountId) return;
+    const amountCents = parseCurrencyToUsdBaseCents(amountInput, effectiveCurrency);
     if (!merchant.trim() || amountCents <= 0) return;
     addTransaction({
       type,
       merchant: merchant.trim(),
       amountCents,
       categoryName: type === 'income' ? 'Salary' : categoryName,
-      accountId: accountId || state.accounts[0]?.id || 'acc1',
+      accountId: effectiveAccountId,
       occurredOn,
     });
     setMerchant('');
     setAmountInput('');
+    setCurrencyOverride(null);
+    setAccountOverride(null);
     setAddTxOpen(false);
   };
 
   return (
-    <div className="modal-overlay" onClick={() => setAddTxOpen(false)}>
+    <div className="modal-overlay" onClick={handleClose}>
       <div className="modal-box fade-in" onClick={(e) => e.stopPropagation()}>
         <div
           style={{
@@ -51,7 +82,7 @@ export function AddTransactionModal() {
           </h2>
           <button
             type="button"
-            onClick={() => setAddTxOpen(false)}
+            onClick={handleClose}
             className="icon-circle-btn"
             style={{ width: 32, height: 32 }}
             aria-label="Close transaction modal"
@@ -60,6 +91,26 @@ export function AddTransactionModal() {
           </button>
         </div>
 
+        {!hasAccounts ? (
+          <div className="empty-state-card" style={{ marginTop: '0.25rem' }}>
+            <div style={{ fontSize: '0.9rem', fontWeight: 600, color: 'var(--ink)' }}>
+              Connect a bank or wallet first
+            </div>
+            <p style={{ fontSize: '0.78rem', color: 'var(--ink-muted)', maxWidth: 340 }}>
+              Transactions must be linked to one of your mirrored accounts so balances stay accurate.
+            </p>
+            <button
+              type="button"
+              className="btn-pill-cta"
+              onClick={() => {
+                setAddTxOpen(false);
+                setConnectBankOpen(true);
+              }}
+            >
+              Connect Bank / Wallet First
+            </button>
+          </div>
+        ) : (
         <form onSubmit={handleSubmit} className="stack-sm">
           <div className="seg-tabs" style={{ alignSelf: 'stretch', display: 'grid', gridTemplateColumns: '1fr 1fr' }}>
             <button
@@ -95,23 +146,43 @@ export function AddTransactionModal() {
             />
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
+          <div className="form-row-2">
+            <div>
+              <label className="field-label" htmlFor="tx-currency-select">
+                Currency
+              </label>
+              <select
+                id="tx-currency-select"
+                className="input-dark"
+                value={effectiveCurrency}
+                onChange={(e) => setCurrencyOverride(e.target.value as CurrencyCode)}
+              >
+                {CURRENCY_LIST.map((c) => (
+                  <option key={c.code} value={c.code}>
+                    {c.code} ({c.symbol}) · {c.name}
+                  </option>
+                ))}
+              </select>
+            </div>
             <div>
               <label className="field-label" htmlFor="tx-amount-input">
-                Amount (USD Base)
+                Amount ({currencyMeta.code} {currencyMeta.symbol})
               </label>
               <input
                 id="tx-amount-input"
                 className="input-dark tabular-num"
                 type="number"
-                step="0.01"
-                min="0.01"
+                step={currencyMeta.decimals === 0 ? '1' : '0.01'}
+                min={currencyMeta.decimals === 0 ? '1' : '0.01'}
                 required
                 value={amountInput}
                 onChange={(e) => setAmountInput(e.target.value)}
                 placeholder="48.50"
               />
             </div>
+          </div>
+
+          <div className="form-row-2">
             <div>
               <label className="field-label" htmlFor="tx-date-input">
                 Date
@@ -125,9 +196,6 @@ export function AddTransactionModal() {
                 onChange={(e) => setOccurredOn(e.target.value)}
               />
             </div>
-          </div>
-
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
             <div>
               <label className="field-label" htmlFor="tx-category-select">
                 Category
@@ -147,34 +215,36 @@ export function AddTransactionModal() {
                   ))}
               </select>
             </div>
-            <div>
-              <label className="field-label" htmlFor="tx-account-select">
-                Mirrored Bank Account
-              </label>
-              <select
-                id="tx-account-select"
-                className="input-dark"
-                value={accountId}
-                onChange={(e) => setAccountId(e.target.value)}
-              >
-                {state.accounts.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.institutionName} (•••• {a.last4}) · {formatAmt(a.balanceCents, { compact: true })}
-                  </option>
-                ))}
-              </select>
-            </div>
+          </div>
+
+          <div>
+            <label className="field-label" htmlFor="tx-account-select">
+              Account
+            </label>
+            <select
+              id="tx-account-select"
+              className="input-dark"
+              value={effectiveAccountId}
+              onChange={(e) => setAccountOverride(e.target.value)}
+            >
+              {state.accounts.map((a) => (
+                <option key={a.id} value={a.id}>
+                  {a.institutionName} (•••• {a.last4}) · {formatAmt(a.balanceCents, { compact: true })}
+                </option>
+              ))}
+            </select>
           </div>
 
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem', paddingTop: '0.4rem' }}>
-            <button type="button" className="btn-pill-dark" onClick={() => setAddTxOpen(false)}>
+            <button type="button" className="btn-pill-dark" onClick={handleClose}>
               Cancel
             </button>
-            <button id="tx-submit-btn" type="submit" className="btn-pill-cta">
+            <button id="tx-submit-btn" type="submit" className="btn-pill-cta" disabled={!hasAccounts}>
               Post &amp; Sync Balance
             </button>
           </div>
         </form>
+        )}
       </div>
     </div>
   );

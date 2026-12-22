@@ -35,6 +35,20 @@ describe('financeEngine', () => {
     expect(snap.expenseCents).toBeGreaterThan(200000);
     expect(snap.netCashFlowCents).toBe(snap.incomeCents - snap.expenseCents);
     expect(snap.emergencyRunwayMonths).toBeGreaterThan(3);
+
+    const snapshotWithBalance = (balanceCents: number) =>
+      computeFinancialSnapshot({
+        ...seed,
+        month: seed.activeMonth,
+        accounts: seed.accounts.map((account) =>
+          account.id === 'acc1' ? { ...account, balanceCents } : account,
+        ),
+      });
+    const updatedSnap = snapshotWithBalance(seed.accounts[0].balanceCents + 50000);
+    const reducedSnap = snapshotWithBalance(seed.accounts[0].balanceCents - 50000);
+
+    expect(updatedSnap.safeToSpendCents).toBe(snap.safeToSpendCents + 50000);
+    expect(reducedSnap.safeToSpendCents).toBe(snap.safeToSpendCents - 50000);
   });
 
   it('detects overdue bills, due-soon reminders, and low-balance funding gaps', () => {
@@ -78,7 +92,7 @@ describe('financeEngine', () => {
     const small = evaluateAffordability(snap, 20000, 'Headphones');
     expect(small.verdict).toBe('comfortable');
 
-    const huge = evaluateAffordability(snap, 500000, 'Vacation');
+    const huge = evaluateAffordability(snap, snap.safeToSpendCents + 1, 'Vacation');
     expect(huge.verdict).toBe('not_recommended');
     expect(huge.remainingBufferCents).toBeLessThan(0);
   });
@@ -118,5 +132,78 @@ describe('financeEngine', () => {
 
     const budgetPlan = buildActionPlan('budget_builder', snap, seed.debts);
     expect(budgetPlan.proposedBudgets?.length).toBeGreaterThan(0);
+  });
+
+  it('excludes transactions from removed accounts and archived items from net cash flow', () => {
+    const seed = createInitialSandboxState();
+    const removedAccId = seed.accounts[0].id;
+    const remainingAccounts = seed.accounts.filter((a) => a.id !== removedAccId);
+
+    const beforeSnap = computeFinancialSnapshot({
+      ...seed,
+      month: seed.activeMonth,
+      accounts: seed.accounts,
+    });
+
+    const afterRemoveSnap = computeFinancialSnapshot({
+      ...seed,
+      month: seed.activeMonth,
+      accounts: remainingAccounts,
+      transactions: seed.transactions,
+    });
+
+    expect(afterRemoveSnap.liquidCashCents).toBeLessThan(beforeSnap.liquidCashCents);
+    expect(afterRemoveSnap.netCashFlowCents).not.toBe(beforeSnap.netCashFlowCents);
+
+    const removedMonthTx = seed.transactions.filter(
+      (t) => t.accountId === removedAccId && t.occurredOn.startsWith(seed.activeMonth),
+    );
+    const expectedIncomeDelta = removedMonthTx
+      .filter((t) => t.type === 'income')
+      .reduce((s, t) => s + t.amountCents, 0);
+    const expectedExpenseDelta = removedMonthTx
+      .filter((t) => t.type === 'expense')
+      .reduce((s, t) => s + t.amountCents, 0);
+
+    expect(afterRemoveSnap.incomeCents).toBe(beforeSnap.incomeCents - expectedIncomeDelta);
+    expect(afterRemoveSnap.expenseCents).toBe(beforeSnap.expenseCents - expectedExpenseDelta);
+    expect(afterRemoveSnap.netCashFlowCents).toBe(
+      afterRemoveSnap.incomeCents - afterRemoveSnap.expenseCents,
+    );
+
+    const currentHistory = afterRemoveSnap.monthlyHistory.find(
+      (m) => m.month === seed.activeMonth,
+    );
+    expect(currentHistory?.incomeCents).toBe(afterRemoveSnap.incomeCents);
+    expect(currentHistory?.expenseCents).toBe(afterRemoveSnap.expenseCents);
+
+    // Archived transactions are excluded from net flow and expenses
+    const targetTx = seed.transactions.find(
+      (t) =>
+        t.accountId !== removedAccId &&
+        t.type === 'expense' &&
+        t.occurredOn.startsWith(seed.activeMonth),
+    )!;
+    const withArchivedSnap = computeFinancialSnapshot({
+      ...seed,
+      month: seed.activeMonth,
+      accounts: remainingAccounts,
+      transactions: seed.transactions.map((t) =>
+        t.id === targetTx.id ? { ...t, archivedAt: '2026-12-22T12:00:00.000Z' } : t,
+      ),
+    });
+    expect(withArchivedSnap.expenseCents).toBe(afterRemoveSnap.expenseCents - targetTx.amountCents);
+    expect(withArchivedSnap.netCashFlowCents).toBe(
+      afterRemoveSnap.netCashFlowCents + targetTx.amountCents,
+    );
+
+    // Daily safe-to-spend allowance reflects remaining days in month
+    expect(afterRemoveSnap.daysRemainingInMonth).toBe(
+      Math.max(1, seed.daysInMonth - seed.dayOfMonth + 1),
+    );
+    expect(afterRemoveSnap.dailySafeToSpendCents).toBeCloseTo(
+      afterRemoveSnap.safeToSpendCents / afterRemoveSnap.daysRemainingInMonth,
+      2,
+    );
   });
 });

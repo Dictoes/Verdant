@@ -1,24 +1,24 @@
 :root {
-  /* Clean Daylight Palette (Default) — inspired by Cashora, Twisty & Nixtio on Dribbble */
-  --bg-canvas: #F5F6F8;
-  --surface: #FFFFFF;
-  --surface-elevated: #F8FAFC;
-  --surface-hover: #F1F5F9;
-  --surface-recessed: #F1F3F6;
-  --surface-input: #FFFFFF;
-  --surface-header: rgba(255, 255, 255, 0.88);
-  --surface-backdrop: rgba(15, 23, 42, 0.36);
+  /* Warm Daylight Palette (Default) */
+  --bg-canvas: #F4F1EA;
+  --surface: #FAF8F4;
+  --surface-elevated: #F5F2EB;
+  --surface-hover: #EFECE4;
+  --surface-recessed: #ECE8DF;
+  --surface-input: #FCFBF8;
+  --surface-header: rgba(250, 248, 244, 0.9);
+  --surface-backdrop: rgba(28, 25, 23, 0.36);
 
   /* Hairline Borders */
-  --border: #E5E7EB;
-  --border-strong: #D1D5DB;
-  --border-subtle: #F1F5F9;
+  --border: #E6E1D7;
+  --border-strong: #D6CFC2;
+  --border-subtle: #EFECE4;
 
   /* Ink Hierarchy */
-  --ink: #0F172A;
-  --ink-secondary: #334155;
-  --ink-muted: #64748B;
-  --ink-faint: #94A3B8;
+  --ink: #1C1917;
+  --ink-secondary: #44403C;
+  --ink-muted: #78716C;
+  --ink-faint: #A8A29E;
   --ink-on-accent: #FFFFFF;
 
   /* Institutional Emerald & Semantic Status Tones */
@@ -44,19 +44,24 @@
   --danger-solid: #DC2626;
 
   /* Data Visualization Tokens */
-  --chart-grid: #EEF0F4;
-  --chart-axis: #E2E8F0;
-  --chart-label: #64748B;
+  --chart-grid: #ECE7DD;
+  --chart-axis: #E2DCD0;
+  --chart-label: #78716C;
   --chart-income: #10B981;
   --chart-income-hover: #059669;
-  --chart-expense: #CBD5E1;
-  --chart-expense-hover: #94A3B8;
+  --chart-expense: #D6CFC2;
+  --chart-expense-hover: #A8A29E;
   --chart-snowball: #D97706;
-  --chart-minonly: #94A3B8;
+  --chart-minonly: #A8A29E;
 
   /* Scrollbar */
-  --scrollbar-thumb: rgba(15, 23, 42, 0.16);
-  --scrollbar-thumb-hover: rgba(15, 23, 42, 0.28);
+  --scrollbar-thumb: rgba(28, 25, 23, 0.16);
+  --scrollbar-thumb-hover: rgba(28, 25, 23, 0.28);
+
+  /* Skeleton Loading */
+  --skeleton-base: #EAE5DA;
+  --skeleton-highlight: #F6F3EC;
+  --skeleton-card-tint: rgba(15, 81, 50, 0.12);
 
   /* Typography */
   --font-sans: 'Inter', 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
@@ -72,12 +77,12 @@
   --radius-pill: 9999px;
 
   /* Layered Soft Elevation Shadows */
-  --shadow-xs: 0 1px 2px rgba(15, 23, 42, 0.04);
-  --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.04), 0 8px 24px -12px rgba(15, 23, 42, 0.07);
-  --shadow-card-hover: 0 4px 12px rgba(15, 23, 42, 0.06), 0 12px 28px -12px rgba(15, 23, 42, 0.1);
-  --shadow-bank-card: 0 14px 32px -8px rgba(15, 23, 42, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.26);
-  --shadow-drawer: -12px 0 40px rgba(15, 23, 42, 0.14);
-  --shadow-modal: 0 24px 60px -12px rgba(15, 23, 42, 0.22);
+  --shadow-xs: 0 1px 2px rgba(28, 25, 23, 0.04);
+  --shadow-card: 0 1px 2px rgba(28, 25, 23, 0.04), 0 8px 24px -12px rgba(28, 25, 23, 0.07);
+  --shadow-card-hover: 0 4px 12px rgba(28, 25, 23, 0.06), 0 12px 28px -12px rgba(28, 25, 23, 0.1);
+  --shadow-bank-card: 0 14px 32px -8px rgba(28, 25, 23, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.26);
+  --shadow-drawer: -12px 0 40px rgba(28, 25, 23, 0.14);
+  --shadow-modal: 0 24px 60px -12px rgba(28, 25, 23, 0.22);
 }
 
 /* Optional Clean Slate Dark Mode (zero neon grid) */
@@ -135,6 +140,10 @@
   --scrollbar-thumb: rgba(255, 255, 255, 0.16);
   --scrollbar-thumb-hover: rgba(255, 255, 255, 0.28);
 
+  --skeleton-base: #1C252D;
+  --skeleton-highlight: #273440;
+  --skeleton-card-tint: rgba(52, 211, 153, 0.12);
+
   --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.25);
   --shadow-card: 0 2px 10px rgba(0, 0, 0, 0.25);
   --shadow-card-hover: 0 8px 24px rgba(0, 0, 0, 0.35);
@@ -166,6 +175,18 @@
   background:
     radial-gradient(circle at 86% 20%, rgba(253, 185, 19, 0.34) 0%, transparent 48%),
     linear-gradient(135deg, #002060 0%, #003594 56%, #0D4BB3 100%);
+}
+
+.mesh-maribank {
+  background:
+    radial-gradient(circle at 84% 18%, rgba(253, 224, 71, 0.36) 0%, transparent 48%),
+    linear-gradient(135deg, #C2360A 0%, #EA4B14 55%, #F96B27 100%);
+}
+
+.mesh-gotyme {
+  background:
+    radial-gradient(circle at 82% 20%, rgba(0, 224, 239, 0.38) 0%, transparent 50%),
+    linear-gradient(135deg, #070D19 0%, #0E1B33 55%, #12314A 100%);
 }
 
 .mesh-unionbank {

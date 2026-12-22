@@ -39,12 +39,12 @@ export function AlertsDrawer() {
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
               <span style={{ fontSize: '1rem', fontWeight: 600, color: 'var(--ink)' }}>
-                Bill Deadlines &amp; Alerts
+                Bill Alerts
               </span>
               <span className="status-pill critical tabular-num">{alerts.length} active</span>
             </div>
             <p style={{ fontSize: '0.75rem', color: 'var(--ink-muted)', marginTop: '0.2rem' }}>
-              Dec {state.dayOfMonth}, 2026 · Automated balance coverage monitor
+              Upcoming and overdue bills
             </p>
           </div>
           <button

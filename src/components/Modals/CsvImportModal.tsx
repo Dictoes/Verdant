@@ -10,13 +10,24 @@ import {
 } from '../../engine/csvParser';
 
 export function CsvImportModal() {
-  const { state, csvImportOpen, setCsvImportOpen, importCsvTransactions, formatAmt, showToast } =
-    useFinance();
+  const {
+    state,
+    csvImportOpen,
+    setCsvImportOpen,
+    setConnectBankOpen,
+    importCsvTransactions,
+    formatAmt,
+    showToast,
+  } = useFinance();
 
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [rawCsv, setRawCsv] = useState(SAMPLE_BANK_CSV);
-  const [targetAccountId, setTargetAccountId] = useState(() => state.accounts[0]?.id ?? 'acc1');
+  const [targetAccountId, setTargetAccountId] = useState(() => state.accounts[0]?.id ?? '');
   const [mappingOverride, setMappingOverride] = useState<CsvColumnMapping | null>(null);
+
+  const effectiveTargetAccountId = state.accounts.some((a) => a.id === targetAccountId)
+    ? targetAccountId
+    : (state.accounts[0]?.id ?? '');
 
   const parsed = useMemo(() => parseCsvText(rawCsv), [rawCsv]);
   const mapping = useMemo(
@@ -25,8 +36,12 @@ export function CsvImportModal() {
   );
 
   const existingHashes = useMemo(
-    () => new Set(state.transactions.map((t) => t.importHash).filter(Boolean) as string[]),
-    [state.transactions],
+    () =>
+      new Set([
+        ...(state.transactions.map((t) => t.importHash).filter(Boolean) as string[]),
+        ...(state.deletedTransactionImportHashes ?? []),
+      ]),
+    [state.deletedTransactionImportHashes, state.transactions],
   );
 
   const normalizedRows = useMemo(
@@ -63,7 +78,7 @@ export function CsvImportModal() {
         categoryName: r.categoryName,
         importHash: r.importHash,
       })),
-      targetAccountId,
+      effectiveTargetAccountId,
     );
     showToast(`Imported ${count} CSV entries · ${dupCount} duplicate(s) skipped`);
     setStep(1);
@@ -109,21 +124,42 @@ export function CsvImportModal() {
           <span className={`status-pill ${step >= 3 ? 'positive' : 'neutral'}`}>3. Review &amp; Sync</span>
         </div>
 
+        {state.accounts.length === 0 ? (
+          <div className="empty-state-card">
+            <div style={{ fontSize: '0.9rem', fontWeight: 600, color: 'var(--ink)' }}>
+              Connect a bank or wallet before importing
+            </div>
+            <p style={{ fontSize: '0.78rem', color: 'var(--ink-muted)', maxWidth: 360 }}>
+              Choose a target account for your imported CSV statement so Verdant can sync its balance accurately.
+            </p>
+            <button
+              type="button"
+              className="btn-pill-cta"
+              onClick={() => {
+                setCsvImportOpen(false);
+                setConnectBankOpen(true);
+              }}
+            >
+              Connect Bank / Wallet First
+            </button>
+          </div>
+        ) : (
+        <>
         {step === 1 && (
           <div className="stack-sm">
             <div>
               <label className="field-label" htmlFor="csv-target-account">
-                Target Mirrored Bank Account
+                Target Account
               </label>
               <select
                 id="csv-target-account"
                 className="input-dark"
-                value={targetAccountId}
+                value={effectiveTargetAccountId}
                 onChange={(e) => setTargetAccountId(e.target.value)}
               >
                 {state.accounts.map((a) => (
                   <option key={a.id} value={a.id}>
-                    {a.institutionName} — {a.accountName} (•••• {a.last4})
+                    {a.institutionName} · {a.accountName} (•••• {a.last4})
                   </option>
                 ))}
               </select>
@@ -265,7 +301,7 @@ export function CsvImportModal() {
 
         {step === 3 && (
           <div className="stack-sm">
-            <div className="table-wrap">
+            <div className="table-wrap desktop-table-only">
               <table className="data-table">
                 <thead>
                   <tr>
@@ -328,6 +364,53 @@ export function CsvImportModal() {
               </table>
             </div>
 
+            <div className="mobile-feed-only mobile-feed-wrap">
+              {normalizedRows.map((r) => (
+                <div
+                  key={r.rowIndex}
+                  className="mobile-feed-row"
+                  style={
+                    r.isDuplicate
+                      ? { backgroundColor: 'var(--coral-soft)', opacity: 0.78 }
+                      : undefined
+                  }
+                >
+                  <div className="mobile-feed-left">
+                    <div
+                      className="mobile-feed-title"
+                      style={{ textDecoration: r.isDuplicate ? 'line-through' : 'none' }}
+                    >
+                      {r.merchant}
+                    </div>
+                    <div className="mobile-feed-meta">
+                      <span className="tabular-num">{r.occurredOn}</span>
+                      <span>·</span>
+                      <span className="status-pill neutral">{r.categoryName}</span>
+                    </div>
+                    <div className="mobile-feed-meta">
+                      {!r.valid ? (
+                        <span className="status-pill critical">{r.error}</span>
+                      ) : r.isDuplicate ? (
+                        <span className="status-pill critical">Duplicate Blocked</span>
+                      ) : (
+                        <span className="status-pill positive">Validated</span>
+                      )}
+                    </div>
+                  </div>
+                  <div className="mobile-feed-right">
+                    <span
+                      className="mobile-feed-amount tabular-num"
+                      style={{ color: r.type === 'income' ? 'var(--emerald)' : 'var(--ink)' }}
+                    >
+                      {r.type === 'income'
+                        ? formatAmt(r.amountCents, { showPlus: true })
+                        : formatAmt(-r.amountCents)}
+                    </span>
+                  </div>
+                </div>
+              ))}
+            </div>
+
             <div
               style={{
                 display: 'flex',
@@ -356,6 +439,8 @@ export function CsvImportModal() {
               </div>
             </div>
           </div>
+        )}
+        </>
         )}
       </div>
     </div>

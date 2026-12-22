@@ -1,10 +1,12 @@
-export type CurrencyCode = 'USD' | 'PHP' | 'EUR' | 'GBP' | 'CAD' | 'AUD' | 'JPY' | 'SGD';
+export type CurrencyCode = 'USD' | 'PHP' | 'EUR' | 'GBP' | 'CAD' | 'AUD' | 'JPY' | 'SGD' | 'AED';
 
 export type BankKey =
   | 'bpi'
   | 'bdo'
   | 'gcash'
   | 'maya'
+  | 'maribank'
+  | 'gotyme'
   | 'unionbank'
   | 'metrobank'
   | 'chase'
@@ -21,11 +23,14 @@ export type DebtStrategy = 'avalanche' | 'snowball';
 export interface UserProfile {
   id: string;
   displayName: string;
+  email?: string;
   currency: CurrencyCode;
   monthlyIncomeCents: number;
   budgetStyle: BudgetStyle;
   coachTone: CoachTone;
   onboardingCompleted: boolean;
+  legalAcceptedAt?: string;
+  legalVersion?: string;
 }
 
 export interface VirtualAccount {
@@ -34,6 +39,7 @@ export interface VirtualAccount {
   institutionName: string;
   accountName: string;
   accountType: AccountType;
+  currency?: CurrencyCode;
   last4: string;
   expiry: string;
   network: CardNetwork;
@@ -64,10 +70,11 @@ export interface Transaction {
   merchant: string;
   occurredOn: string; // YYYY-MM-DD
   isRecurring: boolean;
-  source: 'manual' | 'csv' | 'quick_log' | 'bill_payment' | 'installment' | 'collection';
+  source: 'manual' | 'csv' | 'quick_log' | 'bill_payment' | 'installment' | 'collection' | 'gmail';
   importHash?: string;
   status: 'Cleared' | 'Pending';
   note?: string;
+  archivedAt?: string;
 }
 
 export interface MonthlyBill {
@@ -199,6 +206,8 @@ export interface FinancialSnapshot {
   plannedSavingsCents: number;
   minDebtCents: number;
   safeToSpendCents: number;
+  daysRemainingInMonth: number;
+  dailySafeToSpendCents: number;
   essentialMonthlyCents: number;
   emergencyCurrentCents: number;
   emergencyTargetCents: number;
@@ -293,6 +302,7 @@ export interface CoachMessage {
 }
 
 export type QuickLogAction =
+  | { kind: 'affordability'; amountCents: number; label: string }
   | { kind: 'transfer'; amountCents: number; toAccountHint: string }
   | { kind: 'lending'; amountCents: number; person: string }
   | { kind: 'bill_settlement'; amountCents: number; billHint: string }

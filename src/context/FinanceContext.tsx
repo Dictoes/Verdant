@@ -4,19 +4,32 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
+  type MouseEvent as ReactMouseEvent,
   type ReactNode,
 } from 'react';
-import { BANK_CATALOG, type VerdantStoreState } from '../data/seedData';
-import { formatMoney, type FormatMoneyOptions } from '../engine/currency';
+import { flushSync } from 'react-dom';
+import { BANK_CATALOG, createEmptyUserState, type VerdantStoreState } from '../data/seedData';
+import type { LegalPolicyKey } from '../data/legalPolicies';
+import {
+  convertCurrencyCentsToUsdBaseCents,
+  formatMoney,
+  refreshExchangeRatesIfStale,
+  type FormatMoneyOptions,
+} from '../engine/currency';
 import {
   buildActionPlan,
   computeFinancialSnapshot,
   detectRecurringCharges,
+  evaluateAffordability,
 } from '../engine/financeEngine';
+import { parseCoachAction } from '../engine/coachActions';
 import { parseQuickLogInput } from '../engine/quickLogParser';
+import { applyGmailExpenses, type GmailExpenseImport } from '../engine/gmailTransactions';
 import type {
   ActionPlan,
+  AffordabilityResult,
   BankKey,
   CoachMessage,
   CurrencyCode,
@@ -27,18 +40,32 @@ import type {
   UserProfile,
   VirtualAccount,
 } from '../engine/types';
-import { isSupabaseConfigured } from '../lib/supabase';
+import {
+  deleteUserAccount,
+  getCurrentAuthUser,
+  resetUserPassword,
+  signInUser,
+  signOutUser,
+  signUpUser,
+  subscribeAuthChanges,
+  type AuthUser,
+} from '../services/authService';
 import {
   computeInsightsAndPlans,
-  getActiveSessionUser,
-  loadSandboxState,
+  fetchCoachStatus,
+  loadUserState,
   requestCoachResponse,
-  resetSandboxState,
-  saveSandboxState,
-  signOutFromSupabase,
+  saveUserState,
+  type CoachQuotaStatus,
 } from '../services/financeService';
+import {
+  LegacySnapshotSelectionRequiredError,
+  loadNeonUserState,
+  saveNeonUserState,
+  type LegacySnapshotChoice,
+} from '../services/neonFinanceService';
 
-export type NavTab = 'home' | 'accounts' | 'ledger' | 'budgets' | 'goals' | 'coach' | 'settings';
+export type NavTab = 'home' | 'accounts' | 'ledger' | 'archive' | 'budgets' | 'goals' | 'coach' | 'settings';
 export type ThemeMode = 'light' | 'dark';
 
 interface FinanceContextValue {
@@ -49,19 +76,49 @@ interface FinanceContextValue {
   setActiveTab: (tab: NavTab) => void;
   theme: ThemeMode;
   setTheme: (mode: ThemeMode) => void;
-  toggleTheme: () => void;
+  toggleTheme: (e?: ReactMouseEvent<HTMLElement>) => void;
+  hideBalances: boolean;
+  toggleHideBalances: () => void;
   carouselIndex: number;
   selectedAccountId: string;
   rotateCarousel: (dir: -1 | 1) => void;
   selectBankCard: (accountId: string) => void;
   formatAmt: (cents: number, opts?: FormatMoneyOptions) => string;
 
-  // Mode & Auth
-  mode: 'sandbox' | 'supabase';
+  // Auth & Privacy Isolation
+  authLoading: boolean;
+  authUser: AuthUser | null;
+  legacyImportEmail: string | null;
+  legacyImportSnapshots: LegacySnapshotChoice[] | null;
+  chooseLegacyImportSnapshot: (storageKey: string) => Promise<{ error?: string }>;
+  cancelLegacyImport: () => Promise<void>;
+  mode: 'neon' | 'local';
   userEmail: string | null;
-  authModalOpen: boolean;
-  setAuthModalOpen: (open: boolean) => void;
+  signIn: (input: { email: string; password: string }) => Promise<{ error?: string }>;
+  signUp: (input: {
+    email: string;
+    password: string;
+    displayName: string;
+    legalVersion: string;
+  }) => Promise<{ error?: string; success?: boolean }>;
+  resetPassword: (input: {
+    email: string;
+    newPassword?: string;
+  }) => Promise<{ message?: string; error?: string }>;
   signOut: () => Promise<void>;
+  deleteAccount: () => Promise<{ error?: string; warning?: string }>;
+
+  // Legal Center Modal
+  legalModalTab: LegalPolicyKey | null;
+  legalConsentAccepted: boolean;
+  setLegalConsentAccepted: (accepted: boolean) => void;
+  openLegalModal: (tab: LegalPolicyKey) => void;
+  closeLegalModal: () => void;
+
+  // Talking AI Onboarding Guide
+  guideOpen: boolean;
+  startGuide: () => void;
+  closeGuide: (markCompleted?: boolean) => void;
 
   // Drawers & Modals
   coachDrawerOpen: boolean;
@@ -71,12 +128,16 @@ interface FinanceContextValue {
   setAlertsDrawerOpen: (open: boolean) => void;
   connectBankOpen: boolean;
   setConnectBankOpen: (open: boolean) => void;
+  editingAccountId: string | null;
+  setEditingAccountId: (id: string | null) => void;
   scheduleBillOpen: boolean;
   setScheduleBillOpen: (open: boolean) => void;
   addTxOpen: boolean;
   setAddTxOpen: (open: boolean) => void;
   csvImportOpen: boolean;
   setCsvImportOpen: (open: boolean) => void;
+  paydaySplitOpen: boolean;
+  setPaydaySplitOpen: (open: boolean) => void;
 
   // Ledger filtering
   txFilterAccountId: string;
@@ -85,11 +146,15 @@ interface FinanceContextValue {
   // Quick Log & Instant Impact
   quickLogImpactHtml: string | null;
   dismissQuickLogImpact: () => void;
+  quickLogAffordability: AffordabilityResult | null;
+  dismissQuickLogAffordability: () => void;
   runQuickLogCommand: (raw: string) => void;
 
   // Toast
   toastMessage: string | null;
-  showToast: (msg: string) => void;
+  toastUndo: { label: string; onUndo: () => void } | null;
+  dismissToast: () => void;
+  showToast: (msg: string, undo?: { label?: string; onUndo: () => void }) => void;
 
   // Mutations
   setCurrency: (currency: CurrencyCode) => void;
@@ -101,8 +166,25 @@ interface FinanceContextValue {
     institutionName: string;
     accountName: string;
     accountType: VirtualAccount['accountType'];
+    currency?: CurrencyCode;
     last4: string;
     balanceCents: number;
+  }) => void;
+  updateVirtualAccount: (
+    accountId: string,
+    patch: {
+      accountName: string;
+      accountType: VirtualAccount['accountType'];
+      currency?: CurrencyCode;
+      last4: string;
+      balanceCents: number;
+    },
+  ) => void;
+  removeVirtualAccount: (accountId: string) => void;
+  splitPaydayDeposit: (input: {
+    label: string;
+    currency: CurrencyCode;
+    allocations: Array<{ accountId: string; amountUsdCents: number }>;
   }) => void;
   transferBetweenAccounts: (fromId: string, toId: string, amountCents: number) => void;
   addMonthlyBill: (input: {
@@ -123,6 +205,9 @@ interface FinanceContextValue {
     accountId: string;
     occurredOn?: string;
   }) => void;
+  archiveTransaction: (transactionId: string) => void;
+  restoreTransaction: (transactionId: string) => void;
+  deleteTransactionPermanently: (transactionId: string) => void;
   importCsvTransactions: (
     rows: Array<{
       occurredOn: string;
@@ -134,36 +219,51 @@ interface FinanceContextValue {
     }>,
     accountId: string,
   ) => number;
+  importGmailTransactions: (
+    rows: GmailExpenseImport[],
+  ) => number;
+  addBudget: (input: {
+    categoryName: string;
+    bucket: 'needs' | 'wants';
+    limitCents: number;
+  }) => void;
+  removeBudget: (budgetId: string) => void;
   updateBudgetLimit: (budgetId: string, limitCents: number) => void;
   copyPreviousMonthBudgets: () => void;
   contributeGoal: (goalId: string, amountCents: number) => void;
   payInstallment: (installmentId: string) => void;
   collectReceivable: (receivableId: string) => void;
   addDebt: (input: Omit<Debt, 'id'>) => void;
+  removeDebt: (debtId: string) => void;
 
   // AI Coach & Plans
   isCoachThinking: boolean;
+  coachQuota: CoachQuotaStatus | null;
+  updateCoachQuota: (quota: CoachQuotaStatus) => void;
   sendCoachMessage: (prompt: string) => Promise<void>;
   refreshInsights: () => void;
   updateInsightStatus: (id: string, status: 'applied' | 'dismissed') => void;
   generatePlan: (planType: ActionPlan['planType']) => void;
   applyBudgetPlan: (planId: string) => void;
   togglePlanStep: (planId: string, stepId: string) => void;
-  resetDemoData: () => void;
 }
 
 const FinanceContext = createContext<FinanceContextValue | null>(null);
 
+function blankState(): VerdantStoreState {
+  return createEmptyUserState({ id: '', displayName: 'Member' });
+}
+
 export function FinanceProvider({ children }: { children: ReactNode }) {
-  const [state, setState] = useState<VerdantStoreState>(() => {
-    const loaded = loadSandboxState();
-    const { insights, plans } = computeInsightsAndPlans(loaded);
-    return {
-      ...loaded,
-      insights: loaded.insights.length > 0 ? loaded.insights : insights,
-      actionPlans: loaded.actionPlans.length > 0 ? loaded.actionPlans : plans,
-    };
-  });
+  const [authLoading, setAuthLoading] = useState(true);
+  const [authUser, setAuthUser] = useState<AuthUser | null>(null);
+  const [pendingLegacyImport, setPendingLegacyImport] = useState<{
+    user: AuthUser;
+    snapshots: LegacySnapshotChoice[];
+  } | null>(null);
+  const [state, setState] = useState<VerdantStoreState>(blankState);
+  const [stateReadyForUserId, setStateReadyForUserId] = useState<string | null>(null);
+  const persistenceFailureNotified = useRef(false);
 
   const [activeTab, setActiveTab] = useState<NavTab>('home');
   const [theme, setThemeState] = useState<ThemeMode>(() => {
@@ -187,57 +287,468 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     setThemeState(next);
   }, []);
 
-  const toggleTheme = useCallback(() => {
-    setThemeState((prev) => (prev === 'light' ? 'dark' : 'light'));
-  }, []);
+  const toggleTheme = useCallback(
+    (e?: ReactMouseEvent<HTMLElement>) => {
+      const next: ThemeMode = theme === 'light' ? 'dark' : 'light';
+      if (typeof document === 'undefined' || typeof window === 'undefined') {
+        setThemeState(next);
+        return;
+      }
+
+      const prefersReducedMotion =
+        window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+      if (prefersReducedMotion) {
+        setThemeState(next);
+        return;
+      }
+
+      const rect = e?.currentTarget?.getBoundingClientRect();
+      const x = rect ? rect.left + rect.width / 2 : window.innerWidth - 44;
+      const y = rect ? rect.top + rect.height / 2 : 28;
+      const endRadius = Math.hypot(
+        Math.max(x, window.innerWidth - x),
+        Math.max(y, window.innerHeight - y),
+      );
+
+      const applyThemeNow = () => {
+        flushSync(() => {
+          setThemeState(next);
+        });
+        document.documentElement.dataset.theme = next;
+      };
+
+      const docWithVT = document as Document & {
+        startViewTransition?: (cb: () => void) => {
+          ready: Promise<void>;
+          finished: Promise<void>;
+        };
+      };
+
+      if (typeof docWithVT.startViewTransition === 'function') {
+        document.documentElement.classList.add('theme-wiping');
+        const transition = docWithVT.startViewTransition.call(document, applyThemeNow);
+        transition.ready
+          .then(() => {
+            document.documentElement.animate(
+              {
+                clipPath: [
+                  `circle(0px at ${x}px ${y}px)`,
+                  `circle(${endRadius}px at ${x}px ${y}px)`,
+                ],
+              },
+              {
+                duration: 480,
+                easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+                pseudoElement: '::view-transition-new(root)',
+              },
+            );
+          })
+          .catch(() => undefined);
+        transition.finished
+          .finally(() => {
+            document.documentElement.classList.remove('theme-wiping');
+          })
+          .catch(() => undefined);
+        return;
+      }
+
+      if (typeof Element.prototype.animate === 'function') {
+        const overlay = document.createElement('div');
+        overlay.className = 'theme-wipe-fallback';
+        overlay.style.backgroundColor = next === 'dark' ? '#0C1116' : '#F4F1EA';
+        document.body.appendChild(overlay);
+        const sweep = overlay.animate(
+          {
+            clipPath: ['inset(0 100% 0 0)', 'inset(0 0% 0 0)'],
+          },
+          {
+            duration: 240,
+            easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+            fill: 'forwards',
+          },
+        );
+        sweep.finished
+          .then(() => {
+            applyThemeNow();
+            return overlay.animate(
+              { opacity: [1, 0] },
+              { duration: 200, easing: 'ease-out', fill: 'forwards' },
+            ).finished;
+          })
+          .catch(() => {
+            setThemeState(next);
+          })
+          .finally(() => {
+            overlay.remove();
+          });
+        return;
+      }
+
+      setThemeState(next);
+    },
+    [theme],
+  );
 
   const [carouselIndex, setCarouselIndex] = useState(0);
-  const [selectedAccountId, setSelectedAccountId] = useState<string>(
-    () => state.accounts[0]?.id ?? 'acc1',
-  );
+  const [selectedAccountId, setSelectedAccountId] = useState<string>('');
   const [txFilterAccountId, setTxFilterAccountId] = useState<string>('All');
-
-  const [mode, setMode] = useState<'sandbox' | 'supabase'>('sandbox');
-  const [userEmail, setUserEmail] = useState<string | null>(null);
   const [conversationId, setConversationId] = useState<string | null>(null);
 
-  const [authModalOpen, setAuthModalOpen] = useState(false);
+  // Legal Center & Consent
+  const [legalModalTab, setLegalModalTab] = useState<LegalPolicyKey | null>(null);
+  const [legalConsentAccepted, setLegalConsentAccepted] = useState(false);
+
+  // Talking AI Onboarding Guide
+  const [guideOpen, setGuideOpen] = useState(false);
+
+  // Drawers & Modals
   const [coachDrawerOpen, setCoachDrawerOpen] = useState(false);
   const [alertsDrawerOpen, setAlertsDrawerOpen] = useState(false);
   const [connectBankOpen, setConnectBankOpen] = useState(false);
+  const [editingAccountId, setEditingAccountId] = useState<string | null>(null);
   const [scheduleBillOpen, setScheduleBillOpen] = useState(false);
   const [addTxOpen, setAddTxOpen] = useState(false);
   const [csvImportOpen, setCsvImportOpen] = useState(false);
+  const [paydaySplitOpen, setPaydaySplitOpen] = useState(false);
 
   const [quickLogImpactHtml, setQuickLogImpactHtml] = useState<string | null>(null);
+  const [quickLogAffordability, setQuickLogAffordability] = useState<AffordabilityResult | null>(
+    null,
+  );
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [toastUndo, setToastUndo] = useState<{ label: string; onUndo: () => void } | null>(null);
+  const [hideBalances, setHideBalances] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('verdant_hide_balances_v1') === 'true';
+    } catch {
+      return false;
+    }
+  });
+  const [fxTick, setFxTick] = useState(0);
   const [isCoachThinking, setIsCoachThinking] = useState(false);
+  const [coachQuota, setCoachQuota] = useState<CoachQuotaStatus | null>(null);
 
-  const showToast = useCallback((msg: string) => {
+  const toggleHideBalances = useCallback(() => {
+    setHideBalances((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('verdant_hide_balances_v1', String(next));
+      } catch {
+        // Ignore storage quota errors
+      }
+      return next;
+    });
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    void refreshExchangeRatesIfStale().then((updated) => {
+      if (active && updated) setFxTick((n) => n + 1);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!authUser) return;
+    let active = true;
+    void fetchCoachStatus().then((status) => {
+      if (active && status?.quota) {
+        setCoachQuota(status.quota);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [authUser]);
+
+  const dismissToast = useCallback(() => {
+    setToastMessage(null);
+    setToastUndo(null);
+  }, []);
+
+  const showToast = useCallback((msg: string, undo?: { label?: string; onUndo: () => void }) => {
     setToastMessage(msg);
+    setToastUndo(undo ? { label: undo.label ?? 'Undo', onUndo: undo.onUndo } : null);
   }, []);
 
   useEffect(() => {
     if (!toastMessage) return;
-    const t = window.setTimeout(() => setToastMessage(null), 3200);
+    const duration = toastUndo ? 6000 : 3200;
+    const t = window.setTimeout(() => {
+      setToastMessage(null);
+      setToastUndo(null);
+    }, duration);
     return () => window.clearTimeout(t);
-  }, [toastMessage]);
+  }, [toastMessage, toastUndo]);
 
-  // Persist local sandbox changes automatically
-  useEffect(() => {
-    saveSandboxState(state);
-  }, [state]);
+  const hydrateUserWorkspace = useCallback(async (
+    user: AuthUser,
+    selectedLegacyStorageKey?: string,
+  ) => {
+    const profileSeed: Partial<UserProfile> = {
+      id: user.id,
+      displayName: user.displayName,
+      email: user.email,
+      legalAcceptedAt: user.legalAcceptedAt,
+      legalVersion: user.legalVersion,
+    };
 
-  // Check Supabase auth session if configured
+    let loaded: VerdantStoreState;
+    if (user.provider === 'neon') {
+      const result = await loadNeonUserState(user.id, profileSeed, selectedLegacyStorageKey);
+      loaded = result.state;
+      if (result.importedLegacy) {
+        showToast('Your saved finance data was securely imported to your new account.');
+      }
+    } else {
+      loaded = loadUserState(user.id, profileSeed);
+    }
+
+    const now = new Date();
+    const year = now.getFullYear();
+    const monthIdx = now.getMonth();
+    const datedLoaded: VerdantStoreState = {
+      ...loaded,
+      activeMonth: `${year}-${String(monthIdx + 1).padStart(2, '0')}`,
+      dayOfMonth: now.getDate(),
+      daysInMonth: new Date(year, monthIdx + 1, 0).getDate(),
+    };
+
+    const { insights, plans } = computeInsightsAndPlans(datedLoaded);
+    const hydrated: VerdantStoreState = {
+      ...datedLoaded,
+      insights: datedLoaded.insights.length > 0 ? datedLoaded.insights : insights,
+      actionPlans: datedLoaded.actionPlans.length > 0 ? datedLoaded.actionPlans : plans,
+    };
+
+    setState(hydrated);
+    setStateReadyForUserId(user.id);
+    setCarouselIndex(0);
+    setSelectedAccountId(hydrated.accounts[0]?.id ?? '');
+    setTxFilterAccountId('All');
+    setQuickLogImpactHtml(null);
+    setConversationId(null);
+    setGuideOpen(!hydrated.profile.onboardingCompleted);
+  }, [showToast]);
+
+  const resetSessionUi = useCallback(() => {
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      try {
+        window.speechSynthesis.cancel();
+      } catch {
+        // Ignore cancel errors
+      }
+    }
+    setAuthUser(null);
+    setPendingLegacyImport(null);
+    setStateReadyForUserId(null);
+    setState(blankState());
+    setSelectedAccountId('');
+    setCarouselIndex(0);
+    setTxFilterAccountId('All');
+    setActiveTab('home');
+    setGuideOpen(false);
+    setCoachDrawerOpen(false);
+    setAlertsDrawerOpen(false);
+    setConnectBankOpen(false);
+    setEditingAccountId(null);
+    setScheduleBillOpen(false);
+    setAddTxOpen(false);
+    setCsvImportOpen(false);
+    setQuickLogImpactHtml(null);
+    setConversationId(null);
+    setLegalConsentAccepted(false);
+  }, []);
+
+  // Resolve the initial auth session and monitor account changes.
   useEffect(() => {
-    if (!isSupabaseConfigured) return;
-    getActiveSessionUser().then((user) => {
-      if (user) {
-        setMode('supabase');
-        setUserEmail(user.email);
+    let active = true;
+    getCurrentAuthUser()
+      .then(async (user) => {
+        if (!active) return;
+        if (user) {
+          try {
+            await hydrateUserWorkspace(user);
+            if (active) setAuthUser(user);
+          } catch (error) {
+            if (!(error instanceof LegacySnapshotSelectionRequiredError)) throw error;
+            if (active) {
+              setPendingLegacyImport({ user, snapshots: error.snapshots });
+            }
+          }
+        }
+        if (active) setAuthLoading(false);
+      })
+      .catch((error: unknown) => {
+        console.error('Unable to initialize the sign-in session', error);
+        if (active) {
+          showToast('Could not reach the account service. Check your connection and try again.');
+          setAuthLoading(false);
+        }
+      });
+
+    const unsubscribe = subscribeAuthChanges((nextUser) => {
+      if (!active) return;
+      if (!nextUser) {
+        resetSessionUi();
+      } else {
+        void hydrateUserWorkspace(nextUser)
+          .then(() => setAuthUser(nextUser))
+          .catch((error: unknown) => {
+            console.error('Unable to load the signed-in finance workspace', error);
+            resetSessionUi();
+            showToast('Could not load your finance data. Check your connection and sign in again.');
+          });
       }
     });
+
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, [hydrateUserWorkspace, resetSessionUi, showToast]);
+
+  // Persist user data STRICTLY under the signed-in user's isolated key
+  useEffect(() => {
+    if (!authUser || stateReadyForUserId !== authUser.id) return;
+    saveUserState(authUser.id, state);
+  }, [authUser, stateReadyForUserId, state]);
+
+  useEffect(() => {
+    if (
+      authUser?.provider !== 'neon' ||
+      stateReadyForUserId !== authUser.id
+    ) return;
+    const timeoutId = window.setTimeout(() => {
+      void saveNeonUserState(state)
+        .then(() => {
+          persistenceFailureNotified.current = false;
+        })
+        .catch((error: unknown) => {
+          console.error('Unable to save finance data to Neon', error);
+          if (!persistenceFailureNotified.current) {
+            persistenceFailureNotified.current = true;
+            showToast('Your changes are saved in this browser but could not sync to Neon.');
+          }
+        });
+    }, 500);
+    return () => window.clearTimeout(timeoutId);
+  }, [authUser, state, stateReadyForUserId, showToast]);
+
+  const signIn = useCallback(
+    async (input: { email: string; password: string }) => {
+      const res = await signInUser(input);
+      if (res.error || !res.user) return { error: res.error ?? 'Sign in failed.' };
+      try {
+        await hydrateUserWorkspace(res.user);
+        setPendingLegacyImport(null);
+        setAuthUser(res.user);
+        showToast(`Welcome back, ${res.user.displayName}`);
+        return {};
+      } catch (error) {
+        if (error instanceof LegacySnapshotSelectionRequiredError) {
+          setPendingLegacyImport({ user: res.user, snapshots: error.snapshots });
+          return {};
+        }
+        throw error;
+      }
+    },
+    [hydrateUserWorkspace, showToast],
+  );
+
+  const chooseLegacyImportSnapshot = useCallback(async (storageKey: string) => {
+    if (!pendingLegacyImport) return { error: 'Your saved finance backups are no longer available. Sign in again.' };
+    try {
+      await hydrateUserWorkspace(pendingLegacyImport.user, storageKey);
+      setAuthUser(pendingLegacyImport.user);
+      setPendingLegacyImport(null);
+      showToast('Your selected browser backup was imported. Other backups remain unchanged.');
+      return {};
+    } catch (error) {
+      if (error instanceof LegacySnapshotSelectionRequiredError) {
+        setPendingLegacyImport({ user: pendingLegacyImport.user, snapshots: error.snapshots });
+      }
+      return {
+        error: error instanceof Error ? error.message : 'Unable to import that browser backup.',
+      };
+    }
+  }, [hydrateUserWorkspace, pendingLegacyImport, showToast]);
+
+  const signUp = useCallback(
+    async (input: {
+      email: string;
+      password: string;
+      displayName: string;
+      legalVersion: string;
+    }) => {
+      const res = await signUpUser(input);
+      if (res.error) return { error: res.error };
+      if (res.user) {
+        try {
+          await hydrateUserWorkspace(res.user);
+          setPendingLegacyImport(null);
+          setAuthUser(res.user);
+          showToast('Private account created! Starting your AI guide...');
+          return { success: true };
+        } catch (error) {
+          if (error instanceof LegacySnapshotSelectionRequiredError) {
+            setPendingLegacyImport({ user: res.user, snapshots: error.snapshots });
+            return { success: true };
+          }
+          throw error;
+        }
+      }
+      return { error: 'The signup request did not return an account. Please try again.' };
+    },
+    [hydrateUserWorkspace, showToast],
+  );
+
+  const resetPassword = useCallback(
+    async (input: { email: string; newPassword?: string }) => resetUserPassword(input),
+    [],
+  );
+
+  const signOut = useCallback(async () => {
+    await signOutUser();
+    resetSessionUi();
+    showToast('Signed out securely');
+  }, [resetSessionUi, showToast]);
+
+  const deleteAccount = useCallback(async () => {
+    if (!authUser) return { error: 'No active account.' };
+    const res = await deleteUserAccount(authUser);
+    if (res.error) return res;
+    resetSessionUi();
+    showToast('Your account and all private data have been deleted');
+    return { warning: res.warning };
+  }, [authUser, resetSessionUi, showToast]);
+
+  const openLegalModal = useCallback((tab: LegalPolicyKey) => {
+    setLegalModalTab(tab);
   }, []);
+
+  const closeLegalModal = useCallback(() => {
+    setLegalModalTab(null);
+  }, []);
+
+  const startGuide = useCallback(() => {
+    setGuideOpen(true);
+  }, []);
+
+  const closeGuide = useCallback(
+    (markCompleted = true) => {
+      setGuideOpen(false);
+      if (markCompleted && authUser) {
+        setState((prev) => {
+          const nextProfile = { ...prev.profile, onboardingCompleted: true };
+          return { ...prev, profile: nextProfile };
+        });
+      }
+    },
+    [authUser],
+  );
 
   const snapshot = useMemo<FinancialSnapshot>(
     () =>
@@ -266,13 +777,17 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   );
 
   const formatAmt = useCallback(
-    (cents: number, opts?: FormatMoneyOptions) =>
-      formatMoney(cents, state.profile.currency, opts),
-    [state.profile.currency],
+    (cents: number, opts?: FormatMoneyOptions) => {
+      if (hideBalances) return '••••••';
+      void fxTick;
+      return formatMoney(cents, state.profile.currency, opts);
+    },
+    [state.profile.currency, hideBalances, fxTick],
   );
 
   const rotateCarousel = useCallback(
     (dir: -1 | 1) => {
+      if (state.accounts.length === 0) return;
       setCarouselIndex((prev) => {
         const len = Math.max(1, state.accounts.length);
         const next = (prev + dir + len) % len;
@@ -296,10 +811,10 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
 
   const setCurrency = useCallback(
     (currency: CurrencyCode) => {
-      setState((prev) => ({
-        ...prev,
-        profile: { ...prev.profile, currency },
-      }));
+      setState((prev) => {
+        const nextProfile = { ...prev.profile, currency };
+        return { ...prev, profile: nextProfile };
+      });
       showToast(`Switched display currency to ${currency}`);
     },
     [showToast],
@@ -307,10 +822,10 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
 
   const updateProfile = useCallback(
     (patch: Partial<UserProfile>) => {
-      setState((prev) => ({
-        ...prev,
-        profile: { ...prev.profile, ...patch },
-      }));
+      setState((prev) => {
+        const nextProfile = { ...prev.profile, ...patch };
+        return { ...prev, profile: nextProfile };
+      });
       showToast('Settings saved');
     },
     [showToast],
@@ -321,13 +836,18 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const reconcileAccounts = useCallback(() => {
+    if (state.accounts.length === 0) {
+      showToast('Connect your first bank or wallet account to sync balances');
+      setConnectBankOpen(true);
+      return;
+    }
     const nowIso = new Date().toISOString();
     setState((prev) => ({
       ...prev,
       accounts: prev.accounts.map((a) => ({ ...a, lastSyncedAt: nowIso })),
     }));
-    showToast('All mirrored bank balances reconciled');
-  }, [showToast]);
+    showToast('All bank balances refreshed');
+  }, [state.accounts.length, showToast]);
 
   const addVirtualAccount = useCallback(
     (input: {
@@ -335,6 +855,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       institutionName: string;
       accountName: string;
       accountType: VirtualAccount['accountType'];
+      currency?: CurrencyCode;
       last4: string;
       balanceCents: number;
     }) => {
@@ -345,6 +866,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
         institutionName: input.institutionName,
         accountName: input.accountName,
         accountType: input.accountType,
+        currency: input.currency,
         last4: input.last4.padStart(4, '0').slice(-4),
         expiry: '12/29',
         network: tpl.network,
@@ -361,9 +883,157 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       }));
       setCarouselIndex(0);
       setSelectedAccountId(newAcc.id);
-      showToast(`Connected branded ${input.institutionName} card (•••• ${newAcc.last4})`);
+      showToast(`Connected ${input.institutionName} card (•••• ${newAcc.last4})`);
     },
     [showToast],
+  );
+
+  const updateVirtualAccount = useCallback(
+    (
+      accountId: string,
+      patch: {
+        accountName: string;
+        accountType: VirtualAccount['accountType'];
+        currency?: CurrencyCode;
+        last4: string;
+        balanceCents: number;
+      },
+    ) => {
+      const nowIso = new Date().toISOString();
+      const normalizedLast4 = patch.last4.trim().padStart(4, '0').slice(-4);
+      const nextName = patch.accountName.trim() || 'Account';
+
+      setState((prev) => {
+        const prevAcc = prev.accounts.find((a) => a.id === accountId);
+        const nextBalance =
+          patch.accountType === 'credit'
+            ? -Math.abs(patch.balanceCents)
+            : patch.balanceCents;
+
+        const nextAccounts = prev.accounts.map((a) => {
+          if (a.id !== accountId) return a;
+          return {
+            ...a,
+            accountName: nextName,
+            accountType: patch.accountType,
+            currency: patch.currency ?? a.currency,
+            last4: normalizedLast4,
+            balanceCents: nextBalance,
+            creditLimitCents:
+              patch.accountType === 'credit' ? (a.creditLimitCents ?? 1000000) : undefined,
+            lastSyncedAt: nowIso,
+          };
+        });
+
+        let nextTransactions = prev.transactions;
+        if (prevAcc && prevAcc.accountType !== 'credit' && patch.accountType !== 'credit') {
+          const delta = nextBalance - prevAcc.balanceCents;
+          if (Math.abs(delta) >= 0.005) {
+            const isIncome = delta > 0;
+            const adjustmentTx: Transaction = {
+              id: `tx-adj-${Date.now()}`,
+              accountId,
+              categoryId: isIncome ? 'cat-income' : 'cat-shopping',
+              categoryName: 'Balance Adjustment',
+              type: isIncome ? 'income' : 'expense',
+              bucket: isIncome ? 'income' : 'wants',
+              amountCents: Math.abs(delta),
+              merchant: `${nextName} Balance Adjustment`,
+              occurredOn: `${prev.activeMonth}-${String(prev.dayOfMonth).padStart(2, '0')}`,
+              isRecurring: false,
+              source: 'manual',
+              status: 'Cleared',
+            };
+            nextTransactions = [adjustmentTx, ...prev.transactions];
+          }
+        }
+
+        const nextState = {
+          ...prev,
+          accounts: nextAccounts,
+          transactions: nextTransactions,
+        };
+        const { insights, plans } = computeInsightsAndPlans(nextState);
+        return { ...nextState, insights, actionPlans: plans };
+      });
+      showToast(`Updated "${nextName}"`);
+    },
+    [showToast],
+  );
+
+  const removeVirtualAccount = useCallback(
+    (accountId: string) => {
+      const removedIndex = state.accounts.findIndex((a) => a.id === accountId);
+      const removed = removedIndex >= 0 ? state.accounts[removedIndex] : null;
+      const removedTransactions = state.transactions.filter((t) => t.accountId === accountId);
+      const removedBills = state.bills.filter((b) => b.accountId === accountId);
+      const removedInstallments = state.installments.filter((i) => i.accountId === accountId);
+      const removedExpectedIncome = state.expectedIncome.filter((inc) => inc.accountId === accountId);
+      const remaining = state.accounts.filter((a) => a.id !== accountId);
+
+      setState((prev) => {
+        const nextAccounts = prev.accounts.filter((a) => a.id !== accountId);
+        const nextTransactions = prev.transactions.filter((t) => t.accountId !== accountId);
+        const nextBills = prev.bills.filter((b) => b.accountId !== accountId);
+        const nextInstallments = prev.installments.filter((i) => i.accountId !== accountId);
+        const nextExpectedIncome = prev.expectedIncome.filter((inc) => inc.accountId !== accountId);
+        const nextState = {
+          ...prev,
+          accounts: nextAccounts,
+          transactions: nextTransactions,
+          bills: nextBills,
+          installments: nextInstallments,
+          expectedIncome: nextExpectedIncome,
+        };
+        const { insights, plans } = computeInsightsAndPlans(nextState);
+        return { ...nextState, insights, actionPlans: plans };
+      });
+      setCarouselIndex(0);
+      setSelectedAccountId((prevId) => (prevId === accountId ? (remaining[0]?.id ?? '') : prevId));
+      setTxFilterAccountId((prevFilter) => (prevFilter === accountId ? 'All' : prevFilter));
+      setEditingAccountId((prevEdit) => (prevEdit === accountId ? null : prevEdit));
+      showToast(
+        'Removed bank account',
+        removed
+          ? {
+              label: 'Undo',
+              onUndo: () => {
+                setState((prev) => {
+                  if (prev.accounts.some((a) => a.id === removed.id)) return prev;
+                  const nextAccounts = [...prev.accounts];
+                  const insertAt = Math.min(Math.max(0, removedIndex), nextAccounts.length);
+                  nextAccounts.splice(insertAt, 0, removed);
+
+                  const mergeById = <T extends { id: string }>(current: T[], restored: T[]): T[] => {
+                    const seen = new Set(current.map((item) => item.id));
+                    return [...restored.filter((item) => !seen.has(item.id)), ...current];
+                  };
+
+                  const nextState = {
+                    ...prev,
+                    accounts: nextAccounts,
+                    transactions: mergeById(prev.transactions, removedTransactions),
+                    bills: mergeById(prev.bills, removedBills),
+                    installments: mergeById(prev.installments, removedInstallments),
+                    expectedIncome: mergeById(prev.expectedIncome, removedExpectedIncome),
+                  };
+                  const { insights, plans } = computeInsightsAndPlans(nextState);
+                  return { ...nextState, insights, actionPlans: plans };
+                });
+                setSelectedAccountId(removed.id);
+              },
+            }
+          : undefined,
+      );
+    },
+    [
+      state.accounts,
+      state.transactions,
+      state.bills,
+      state.installments,
+      state.expectedIncome,
+      showToast,
+    ],
   );
 
   const transferBetweenAccounts = useCallback(
@@ -430,12 +1100,18 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     (billId: string) => {
       const target = state.bills.find((b) => b.id === billId);
       if (!target || target.lastPaidMonth === state.activeMonth) return;
+      if (state.accounts.length === 0) {
+        showToast('Connect a bank or wallet account first');
+        setConnectBankOpen(true);
+        return;
+      }
       const nowIso = new Date().toISOString();
 
       setState((prev) => {
         const bill = prev.bills.find((b) => b.id === billId);
         if (!bill || bill.lastPaidMonth === prev.activeMonth) return prev;
         const acc = prev.accounts.find((a) => a.id === bill.accountId) ?? prev.accounts[0];
+        if (!acc) return prev;
         const cat = prev.categories.find((c) => c.id === bill.categoryId);
 
         const nextBills = prev.bills.map((b) =>
@@ -471,7 +1147,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       });
       showToast(`Settled ${target.name} (${formatAmt(target.amountCents)})`);
     },
-    [state.bills, state.activeMonth, formatAmt, showToast],
+    [state.bills, state.activeMonth, state.accounts.length, formatAmt, showToast],
   );
 
   const dismissAlert = useCallback((alertId: string) => {
@@ -490,6 +1166,11 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       accountId: string;
       occurredOn?: string;
     }) => {
+      if (state.accounts.length === 0) {
+        showToast('Connect a bank or wallet account first');
+        setConnectBankOpen(true);
+        return;
+      }
       const nowIso = new Date().toISOString();
       setState((prev) => {
         const cat =
@@ -497,6 +1178,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
           prev.categories.find((c) => c.type === input.type) ??
           prev.categories[0];
         const acc = prev.accounts.find((a) => a.id === input.accountId) ?? prev.accounts[0];
+        if (!acc || !cat) return prev;
         const delta = input.type === 'income' ? input.amountCents : -input.amountCents;
 
         const newTx: Transaction = {
@@ -528,7 +1210,72 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       });
       showToast(`Posted ${input.merchant} (${formatAmt(input.amountCents)})`);
     },
-    [formatAmt, showToast],
+    [state.accounts.length, formatAmt, showToast],
+  );
+
+  const archiveTransaction = useCallback(
+    (transactionId: string) => {
+      const transaction = state.transactions.find((item) => item.id === transactionId);
+      if (!transaction || transaction.archivedAt) return;
+      setState((prev) => ({
+        ...prev,
+        transactions: prev.transactions.map((item) =>
+          item.id === transactionId ? { ...item, archivedAt: new Date().toISOString() } : item,
+        ),
+      }));
+      showToast('Transaction moved to Archive', {
+        label: 'Undo',
+        onUndo: () => {
+          setState((prev) => ({
+            ...prev,
+            transactions: prev.transactions.map((item) => {
+              if (item.id !== transactionId) return item;
+              const { archivedAt: _archivedAt, ...restored } = item;
+              return restored;
+            }),
+          }));
+        },
+      });
+    },
+    [state.transactions, showToast],
+  );
+
+  const restoreTransaction = useCallback(
+    (transactionId: string) => {
+      const transaction = state.transactions.find((item) => item.id === transactionId);
+      if (!transaction?.archivedAt) return;
+      setState((prev) => ({
+        ...prev,
+        transactions: prev.transactions.map((item) => {
+          if (item.id !== transactionId) return item;
+          const { archivedAt: _archivedAt, ...restored } = item;
+          return restored;
+        }),
+      }));
+      showToast('Transaction restored to Transactions');
+    },
+    [state.transactions, showToast],
+  );
+
+  const deleteTransactionPermanently = useCallback(
+    (transactionId: string) => {
+      if (!state.transactions.some((item) => item.id === transactionId)) return;
+      setState((prev) => {
+        const deletedTransaction = prev.transactions.find((item) => item.id === transactionId);
+        const deletedTransactionImportHashes = deletedTransaction?.importHash
+          ? [...new Set([...(prev.deletedTransactionImportHashes ?? []), deletedTransaction.importHash])]
+          : prev.deletedTransactionImportHashes;
+        const nextState = {
+          ...prev,
+          transactions: prev.transactions.filter((item) => item.id !== transactionId),
+          deletedTransactionImportHashes,
+        };
+        const { insights } = computeInsightsAndPlans(nextState);
+        return { ...nextState, insights };
+      });
+      showToast('Transaction permanently deleted');
+    },
+    [state.transactions, showToast],
   );
 
   const importCsvTransactions = useCallback(
@@ -543,11 +1290,15 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       }>,
       accountId: string,
     ): number => {
+      if (state.accounts.length === 0) return 0;
       let importedCount = 0;
       const nowIso = new Date().toISOString();
       setState((prev) => {
         const existingHashes = new Set(
-          prev.transactions.map((t) => t.importHash).filter(Boolean) as string[],
+          [
+            ...(prev.transactions.map((t) => t.importHash).filter(Boolean) as string[]),
+            ...(prev.deletedTransactionImportHashes ?? []),
+          ],
         );
         const newEntries: Transaction[] = [];
         let balanceDelta = 0;
@@ -594,14 +1345,124 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       });
       return importedCount;
     },
-    [],
+    [state.accounts.length],
+  );
+
+  const importGmailTransactions = useCallback(
+    (rows: GmailExpenseImport[]): number => {
+      const expected = applyGmailExpenses(state, rows);
+      if (expected.importedCount === 0) return 0;
+      setState((prev) => {
+        const result = applyGmailExpenses(prev, rows);
+        if (result.importedCount === 0) return prev;
+        const { insights } = computeInsightsAndPlans(result.state);
+        return { ...result.state, insights };
+      });
+      return expected.importedCount;
+    },
+    [state],
+  );
+
+  const splitPaydayDeposit = useCallback(
+    (input: {
+      label: string;
+      currency: CurrencyCode;
+      allocations: Array<{ accountId: string; amountUsdCents: number }>;
+    }) => {
+      const valid = input.allocations.filter((a) => a.amountUsdCents > 0);
+      if (valid.length === 0) return;
+
+      const nowIso = new Date().toISOString();
+      const stamp = Date.now();
+      const createdTxIds = valid.map((_, idx) => `tx-payday-${stamp}-${idx}`);
+      const deltaByAcc = new Map<string, number>();
+      for (const item of valid) {
+        deltaByAcc.set(item.accountId, (deltaByAcc.get(item.accountId) ?? 0) + item.amountUsdCents);
+      }
+
+      setState((prev) => {
+        const dateStr = `${prev.activeMonth}-${String(prev.dayOfMonth).padStart(2, '0')}`;
+        const label = input.label.trim() || 'Payday';
+        const nextAccounts = prev.accounts.map((a) => {
+          const delta = deltaByAcc.get(a.id);
+          if (!delta) return a;
+          return { ...a, balanceCents: a.balanceCents + delta, lastSyncedAt: nowIso };
+        });
+        const newTxs: Transaction[] = valid.map((item, idx) => ({
+          id: createdTxIds[idx],
+          accountId: item.accountId,
+          categoryId: 'cat-salary',
+          categoryName: 'Salary',
+          type: 'income',
+          bucket: 'income',
+          amountCents: item.amountUsdCents,
+          merchant: label,
+          occurredOn: dateStr,
+          isRecurring: false,
+          source: 'manual',
+          status: 'Cleared',
+        }));
+        const nextState = {
+          ...prev,
+          accounts: nextAccounts,
+          transactions: [...newTxs, ...prev.transactions],
+        };
+        const { insights, plans } = computeInsightsAndPlans(nextState);
+        return { ...nextState, insights, actionPlans: plans };
+      });
+
+      const totalCents = valid.reduce((s, a) => s + a.amountUsdCents, 0);
+      showToast(
+        `Split ${formatMoney(totalCents, input.currency)} across ${valid.length} account${valid.length === 1 ? '' : 's'}`,
+        {
+          label: 'Undo',
+          onUndo: () => {
+            const removeSet = new Set(createdTxIds);
+            setState((prev) => {
+              const nextAccounts = prev.accounts.map((a) => {
+                const delta = deltaByAcc.get(a.id);
+                if (!delta) return a;
+                return { ...a, balanceCents: a.balanceCents - delta, lastSyncedAt: new Date().toISOString() };
+              });
+              const nextTransactions = prev.transactions.filter((t) => !removeSet.has(t.id));
+              const nextState = {
+                ...prev,
+                accounts: nextAccounts,
+                transactions: nextTransactions,
+              };
+              const { insights, plans } = computeInsightsAndPlans(nextState);
+              return { ...nextState, insights, actionPlans: plans };
+            });
+          },
+        },
+      );
+    },
+    [showToast],
   );
 
   const runQuickLogCommand = useCallback(
     (raw: string) => {
       const action = parseQuickLogInput(raw);
       if (!action) {
-        showToast('Include an amount — e.g. "Groceries 68" or "Transfer 150 to GCash"');
+        showToast('Include an amount, e.g. "Groceries 45" or "afford 3500 shoes"');
+        return;
+      }
+
+      const usdBaseAmountCents = convertCurrencyCentsToUsdBaseCents(
+        action.amountCents,
+        state.profile.currency,
+      );
+
+      if (action.kind === 'affordability') {
+        const result = evaluateAffordability(snapshot, usdBaseAmountCents, action.label);
+        setQuickLogAffordability(result);
+        setQuickLogImpactHtml(null);
+        return;
+      }
+
+      if (state.accounts.length === 0) {
+        showToast('Add your first bank or cash wallet before quick logging');
+        setConnectBankOpen(true);
         return;
       }
 
@@ -614,24 +1475,27 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
               a.accountName.toLowerCase().includes(action.toAccountHint.toLowerCase()),
           ) ?? state.accounts[1];
         if (fromAcc && toAcc && fromAcc.id !== toAcc.id) {
-          transferBetweenAccounts(fromAcc.id, toAcc.id, action.amountCents);
-          const newBal = toAcc.balanceCents + action.amountCents;
+          transferBetweenAccounts(fromAcc.id, toAcc.id, usdBaseAmountCents);
+          const newBal = toAcc.balanceCents + usdBaseAmountCents;
           setQuickLogImpactHtml(
-            `Moved <strong>${formatAmt(action.amountCents)}</strong> from ${fromAcc.institutionName} to ${toAcc.institutionName}. ${toAcc.institutionName} balance is now <strong>${formatAmt(newBal)}</strong> — upcoming scheduled bills are covered.`,
+            `Moved <strong>${formatAmt(usdBaseAmountCents)}</strong> from ${fromAcc.institutionName} to ${toAcc.institutionName}. ${toAcc.institutionName} balance is now <strong>${formatAmt(newBal)}</strong>.`,
           );
-          showToast(`Transferred ${formatAmt(action.amountCents)} to ${toAcc.institutionName}`);
+          showToast(`Transferred ${formatAmt(usdBaseAmountCents)} to ${toAcc.institutionName}`);
+        } else {
+          showToast('Add a second account to record transfers between accounts');
         }
         return;
       }
 
       if (action.kind === 'lending') {
         const primary = state.accounts[0];
+        if (!primary) return;
         const nowIso = new Date().toISOString();
         setState((prev) => ({
           ...prev,
           accounts: prev.accounts.map((a) =>
             a.id === primary.id
-              ? { ...a, balanceCents: a.balanceCents - action.amountCents, lastSyncedAt: nowIso }
+              ? { ...a, balanceCents: a.balanceCents - usdBaseAmountCents, lastSyncedAt: nowIso }
               : a,
           ),
           receivables: [
@@ -639,18 +1503,18 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
               id: `rec-${Date.now()}`,
               person: action.person,
               note: 'Quick-logged IOU',
-              amountCents: action.amountCents,
+              amountCents: usdBaseAmountCents,
               dueLabel: 'Open Receivable',
               collected: false,
             },
             ...prev.receivables,
           ],
         }));
-        const nextOwed = snapshot.owedToMeCents + action.amountCents;
+        const nextOwed = snapshot.owedToMeCents + usdBaseAmountCents;
         setQuickLogImpactHtml(
-          `Recorded <strong>${formatAmt(action.amountCents)}</strong> lent to <strong>${action.person}</strong> (debited from ${primary.institutionName}). Total owed to you is now <strong>${formatAmt(nextOwed)}</strong>.`,
+          `Recorded <strong>${formatAmt(usdBaseAmountCents)}</strong> lent to <strong>${action.person}</strong> (debited from ${primary.institutionName}). Total owed to you is now <strong>${formatAmt(nextOwed)}</strong>.`,
         );
-        showToast(`Logged ${formatAmt(action.amountCents)} lent to ${action.person}`);
+        showToast(`Logged ${formatAmt(usdBaseAmountCents)} lent to ${action.person}`);
         return;
       }
 
@@ -681,26 +1545,27 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
                 a.institutionName.toLowerCase().includes(action.accountHint!),
             )) ||
           state.accounts[0];
+        if (!targetAcc) return;
 
         addTransaction({
           type: action.type,
           merchant: action.merchant,
-          amountCents: action.amountCents,
+          amountCents: usdBaseAmountCents,
           categoryName: action.categoryName,
           accountId: targetAcc.id,
         });
 
         const bud = snapshot.budgetStatus.find((b) => b.categoryName === action.categoryName);
-        if (bud && action.type === 'expense') {
-          const newSpent = bud.spentCents + action.amountCents;
-          const pct = bud.limitCents > 0 ? Math.round((newSpent / bud.limitCents) * 100) : 0;
+        if (bud && action.type === 'expense' && bud.limitCents > 0) {
+          const newSpent = bud.spentCents + usdBaseAmountCents;
+          const pct = Math.round((newSpent / bud.limitCents) * 100);
           setQuickLogImpactHtml(
-            `Logged <strong>${formatAmt(action.amountCents)}</strong> under <strong>${action.categoryName}</strong> (${targetAcc.institutionName}). You are now at <strong>${pct}%</strong> of your ${action.categoryName} cap.`,
+            `Logged <strong>${formatAmt(usdBaseAmountCents)}</strong> under <strong>${action.categoryName}</strong> (${targetAcc.institutionName}). You are now at <strong>${pct}%</strong> of your ${action.categoryName} cap.`,
           );
         } else {
-          const delta = action.type === 'income' ? action.amountCents : -action.amountCents;
+          const delta = action.type === 'income' ? usdBaseAmountCents : -usdBaseAmountCents;
           setQuickLogImpactHtml(
-            `Logged <strong>${formatAmt(action.amountCents)}</strong> on ${targetAcc.institutionName}. Projected month-end cash is now <strong>${formatAmt(snapshot.endOfMonthProjectedCents + delta)}</strong>.`,
+            `Logged <strong>${formatAmt(usdBaseAmountCents)}</strong> on ${targetAcc.institutionName}. Projected month-end cash is now <strong>${formatAmt(snapshot.endOfMonthProjectedCents + delta)}</strong>.`,
           );
         }
       }
@@ -709,6 +1574,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       state.accounts,
       state.bills,
       state.activeMonth,
+      state.profile.currency,
       snapshot,
       formatAmt,
       showToast,
@@ -716,6 +1582,90 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       markBillPaid,
       addTransaction,
     ],
+  );
+
+  const addBudget = useCallback(
+    (input: { categoryName: string; bucket: 'needs' | 'wants'; limitCents: number }) => {
+      const name = input.categoryName.trim();
+      if (!name) return;
+      const cleanLimit = Math.max(0, input.limitCents);
+      const customColors = ['#059669', '#0D9488', '#2563EB', '#D97706', '#7C3AED', '#DB2777'];
+
+      setState((prev) => {
+        const lower = name.toLowerCase();
+        const existingCat = prev.categories.find(
+          (c) => c.type === 'expense' && c.name.trim().toLowerCase() === lower,
+        );
+        const targetCat = existingCat ?? {
+          id: `cat-custom-${Date.now()}`,
+          name,
+          type: 'expense' as const,
+          bucket: input.bucket,
+          color: customColors[prev.categories.length % customColors.length],
+          isDefault: false,
+        };
+        const nextCategories = existingCat ? prev.categories : [...prev.categories, targetCat];
+
+        const existingBud = prev.budgets.find(
+          (b) =>
+            b.month === prev.activeMonth &&
+            (b.categoryId === targetCat.id || b.categoryName.trim().toLowerCase() === lower),
+        );
+
+        const nextBudgets = existingBud
+          ? prev.budgets.map((b) =>
+              b.id === existingBud.id
+                ? { ...b, categoryId: targetCat.id, categoryName: targetCat.name, bucket: input.bucket, limitCents: cleanLimit }
+                : b,
+            )
+          : [
+              ...prev.budgets,
+              {
+                id: `bud-${Date.now()}`,
+                categoryId: targetCat.id,
+                categoryName: targetCat.name,
+                bucket: input.bucket,
+                month: prev.activeMonth,
+                limitCents: cleanLimit,
+              },
+            ];
+
+        const nextState = { ...prev, categories: nextCategories, budgets: nextBudgets };
+        const { insights, plans } = computeInsightsAndPlans(nextState);
+        return { ...nextState, insights, actionPlans: plans };
+      });
+      showToast(`Added budget for "${name}"`);
+    },
+    [showToast],
+  );
+
+  const removeBudget = useCallback(
+    (budgetId: string) => {
+      const removed = state.budgets.find((b) => b.id === budgetId) ?? null;
+      setState((prev) => {
+        const nextBudgets = prev.budgets.filter((b) => b.id !== budgetId);
+        const nextState = { ...prev, budgets: nextBudgets };
+        const { insights, plans } = computeInsightsAndPlans(nextState);
+        return { ...nextState, insights, actionPlans: plans };
+      });
+      showToast(
+        'Budget removed',
+        removed
+          ? {
+              label: 'Undo',
+              onUndo: () => {
+                setState((prev) => {
+                  if (prev.budgets.some((b) => b.id === removed.id)) return prev;
+                  const nextState = { ...prev, budgets: [removed, ...prev.budgets] };
+                  const { insights, plans } = computeInsightsAndPlans(nextState);
+                  return { ...nextState, insights, actionPlans: plans };
+                });
+              },
+            }
+          : undefined,
+      );
+    },
+    [state.budgets, showToast],
   );
 
   const updateBudgetLimit = useCallback((budgetId: string, limitCents: number) => {
@@ -742,7 +1692,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
         ),
       };
     });
-    showToast('Copied budget limits from previous month');
+    showToast('Copied budget limits from previous month if available');
   }, [showToast]);
 
   const contributeGoal = useCallback(
@@ -764,14 +1714,21 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     (installmentId: string) => {
       const target = state.installments.find((i) => i.id === installmentId);
       if (!target || target.lastPaidMonth === state.activeMonth) return;
+      if (state.accounts.length === 0) {
+        showToast('Connect a bank or wallet account first');
+        setConnectBankOpen(true);
+        return;
+      }
       const nowIso = new Date().toISOString();
       setState((prev) => {
         const inst = prev.installments.find((i) => i.id === installmentId);
         if (!inst) return prev;
+        const acc = prev.accounts.find((a) => a.id === inst.accountId) ?? prev.accounts[0];
+        if (!acc) return prev;
         const nextPaidMonths = Math.min(inst.totalMonths, inst.paidMonths + 1);
         const newTx: Transaction = {
           id: `inst-${Date.now()}`,
-          accountId: inst.accountId,
+          accountId: acc.id,
           categoryId: 'cat-debt',
           categoryName: 'Debt Payment',
           type: 'expense',
@@ -791,7 +1748,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
               : i,
           ),
           accounts: prev.accounts.map((a) =>
-            a.id === inst.accountId
+            a.id === acc.id
               ? { ...a, balanceCents: a.balanceCents - inst.monthlyCents, lastSyncedAt: nowIso }
               : a,
           ),
@@ -800,18 +1757,24 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       });
       showToast(`Settled installment for ${target.name}`);
     },
-    [state.installments, state.activeMonth, showToast],
+    [state.installments, state.activeMonth, state.accounts.length, showToast],
   );
 
   const collectReceivable = useCallback(
     (receivableId: string) => {
       const target = state.receivables.find((r) => r.id === receivableId);
       if (!target || target.collected) return;
+      if (state.accounts.length === 0) {
+        showToast('Connect a bank or wallet account first');
+        setConnectBankOpen(true);
+        return;
+      }
       const nowIso = new Date().toISOString();
       setState((prev) => {
         const rec = prev.receivables.find((r) => r.id === receivableId);
         if (!rec || rec.collected) return prev;
         const primary = prev.accounts[0];
+        if (!primary) return prev;
         const newTx: Transaction = {
           id: `col-${Date.now()}`,
           accountId: primary.id,
@@ -820,7 +1783,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
           type: 'income',
           bucket: 'income',
           amountCents: rec.amountCents,
-          merchant: `Collection — ${rec.person}`,
+          merchant: `Collection: ${rec.person}`,
           occurredOn: `${prev.activeMonth}-${String(prev.dayOfMonth).padStart(2, '0')}`,
           isRecurring: false,
           source: 'collection',
@@ -841,7 +1804,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       });
       showToast(`Collected ${formatAmt(target.amountCents)} from ${target.person}`);
     },
-    [state.receivables, formatAmt, showToast],
+    [state.receivables, state.accounts.length, formatAmt, showToast],
   );
 
   const addDebt = useCallback(
@@ -853,6 +1816,20 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       showToast(`Added debt account "${input.name}"`);
     },
     [showToast],
+  );
+
+  const removeDebt = useCallback(
+    (debtId: string) => {
+      const target = state.debts.find((d) => d.id === debtId);
+      setState((prev) => ({
+        ...prev,
+        debts: prev.debts.filter((d) => d.id !== debtId),
+      }));
+      if (target) {
+        showToast(`Removed debt "${target.name}"`);
+      }
+    },
+    [state.debts, showToast],
   );
 
   const sendCoachMessage = useCallback(
@@ -867,18 +1844,434 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
         createdAt: new Date().toISOString(),
       };
       setState((prev) => ({ ...prev, messages: [...prev.messages, userMsg] }));
-      setIsCoachThinking(true);
 
+      const action = parseCoachAction(trimmed, state.profile.currency);
+      if (action) {
+        const fmtLocal = (cents: number) => formatMoney(cents, state.profile.currency);
+        const nowIso = new Date().toISOString();
+        const todayStr = `${state.activeMonth}-${String(state.dayOfMonth).padStart(2, '0')}`;
+        const makeAssistantMsg = (
+          content: string,
+          citations: CoachMessage['citations'] = [],
+        ): CoachMessage => ({
+          id: `a-${Date.now() + 1}`,
+          role: 'assistant',
+          content,
+          citations,
+          modelUsed: 'Verdant Account Assistant',
+          createdAt: nowIso,
+        });
+
+        const buildAccountFromCatalog = (bankKey: BankKey, initialCents: number): VirtualAccount => {
+          const tpl = BANK_CATALOG.find((b) => b.key === bankKey) ?? BANK_CATALOG[0];
+          return {
+            id: `acc-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+            bankKey: tpl.key,
+            institutionName: tpl.label,
+            accountName: tpl.defaultName,
+            accountType: tpl.defaultType,
+            last4: tpl.last4,
+            expiry: '12/29',
+            network: tpl.network,
+            balanceCents: initialCents,
+            lastSyncedAt: nowIso,
+          };
+        };
+
+        if (action.kind === 'set_theme') {
+          setThemeState(action.theme);
+          showToast(`Switched to ${action.theme} mode`);
+          setState((prev) => ({
+            ...prev,
+            messages: [
+              ...prev.messages,
+              makeAssistantMsg(`Done. Switched Verdant to **${action.theme} mode**.`),
+            ],
+          }));
+          return;
+        }
+
+        if (action.kind === 'set_currency') {
+          setCurrency(action.currency);
+          setState((prev) => ({
+            ...prev,
+            messages: [
+              ...prev.messages,
+              makeAssistantMsg(`Done. Display currency is now **${action.currency}**.`),
+            ],
+          }));
+          return;
+        }
+
+        if (action.kind === 'set_monthly_income') {
+          updateProfile({ monthlyIncomeCents: action.amountUsdCents });
+          setState((prev) => ({
+            ...prev,
+            messages: [
+              ...prev.messages,
+              makeAssistantMsg(
+                `Done. Updated your monthly income baseline to **${fmtLocal(action.amountUsdCents)}**.`,
+                [{ label: 'Monthly Income', cents: action.amountUsdCents }],
+              ),
+            ],
+          }));
+          return;
+        }
+
+        if (action.kind === 'deposit_account') {
+          const existing = state.accounts.find((a) => a.bankKey === action.bankKey);
+          const tpl = BANK_CATALOG.find((b) => b.key === action.bankKey);
+          const label = existing?.institutionName ?? tpl?.label ?? action.bankKey.toUpperCase();
+          const newBal = (existing?.balanceCents ?? 0) + action.amountUsdCents;
+          const targetAcc = existing ?? buildAccountFromCatalog(action.bankKey, action.amountUsdCents);
+
+          const depositTx: Transaction = {
+            id: `tx-${Date.now()}`,
+            accountId: targetAcc.id,
+            categoryId: 'cat-salary',
+            categoryName: 'Deposit',
+            type: 'income',
+            bucket: 'income',
+            amountCents: action.amountUsdCents,
+            merchant: `${label} Deposit`,
+            occurredOn: todayStr,
+            isRecurring: false,
+            source: 'quick_log',
+            status: 'Cleared',
+            note: action.note,
+          };
+
+          setState((prev) => {
+            const nextAccounts = existing
+              ? prev.accounts.map((a) =>
+                  a.id === existing.id
+                    ? { ...a, balanceCents: a.balanceCents + action.amountUsdCents, lastSyncedAt: nowIso }
+                    : a,
+                )
+              : [targetAcc, ...prev.accounts];
+            return {
+              ...prev,
+              accounts: nextAccounts,
+              transactions: [depositTx, ...prev.transactions],
+              messages: [
+                ...prev.messages,
+                makeAssistantMsg(
+                  existing
+                    ? `Done. Added **${formatMoney(action.amountUsdCents, action.currency)}** to **${label}**. New balance: **${fmtLocal(newBal)}**.`
+                    : `Done. Created **${label}** and added **${formatMoney(action.amountUsdCents, action.currency)}**.`,
+                  [
+                    { label: 'Amount Added', cents: action.amountUsdCents },
+                    { label: `${label} New Balance`, cents: newBal },
+                  ],
+                ),
+              ],
+            };
+          });
+          if (!existing) setSelectedAccountId(targetAcc.id);
+          showToast(`Added ${formatMoney(action.amountUsdCents, action.currency)} to ${label}`);
+          return;
+        }
+
+        if (action.kind === 'set_balance') {
+          const existing = state.accounts.find((a) => a.bankKey === action.bankKey);
+          const tpl = BANK_CATALOG.find((b) => b.key === action.bankKey);
+          const label = existing?.institutionName ?? tpl?.label ?? action.bankKey.toUpperCase();
+          const targetAcc = existing ?? buildAccountFromCatalog(action.bankKey, action.amountUsdCents);
+
+          setState((prev) => ({
+            ...prev,
+            accounts: existing
+              ? prev.accounts.map((a) =>
+                  a.id === existing.id
+                    ? { ...a, balanceCents: action.amountUsdCents, lastSyncedAt: nowIso }
+                    : a,
+                )
+              : [targetAcc, ...prev.accounts],
+            messages: [
+              ...prev.messages,
+              makeAssistantMsg(
+                `Done. Set **${label}** balance to **${formatMoney(action.amountUsdCents, action.currency)}**.`,
+                [{ label: `${label} Balance`, cents: action.amountUsdCents }],
+              ),
+            ],
+          }));
+          if (!existing) setSelectedAccountId(targetAcc.id);
+          showToast(`Updated ${label} balance`);
+          return;
+        }
+
+        if (action.kind === 'create_account') {
+          const tpl = BANK_CATALOG.find((b) => b.key === action.bankKey);
+          const label = tpl?.label ?? action.bankKey.toUpperCase();
+          const acc = buildAccountFromCatalog(action.bankKey, action.amountUsdCents);
+          setState((prev) => ({
+            ...prev,
+            accounts: [acc, ...prev.accounts],
+            messages: [
+              ...prev.messages,
+              makeAssistantMsg(
+                `Done. Added **${acc.accountName}** (${label}) with starting balance **${fmtLocal(action.amountUsdCents)}**.`,
+                [{ label: `${label} Balance`, cents: action.amountUsdCents }],
+              ),
+            ],
+          }));
+          setSelectedAccountId(acc.id);
+          showToast(`Connected ${label}`);
+          return;
+        }
+
+        if (action.kind === 'remove_account') {
+          const target = state.accounts.find((a) => a.bankKey === action.bankKey);
+          if (!target) {
+            setState((prev) => ({
+              ...prev,
+              messages: [
+                ...prev.messages,
+                makeAssistantMsg(`I could not find a **${action.bankKey.toUpperCase()}** account to remove.`),
+              ],
+            }));
+            return;
+          }
+          removeVirtualAccount(target.id);
+          setState((prev) => ({
+            ...prev,
+            messages: [
+              ...prev.messages,
+              makeAssistantMsg(`Done. Removed **${target.accountName}** (${target.institutionName}).`),
+            ],
+          }));
+          return;
+        }
+
+        if (action.kind === 'log_expense') {
+          const targetAcc =
+            (action.bankKey ? state.accounts.find((a) => a.bankKey === action.bankKey) : undefined) ??
+            state.accounts[0];
+          if (!targetAcc) {
+            setState((prev) => ({
+              ...prev,
+              messages: [
+                ...prev.messages,
+                makeAssistantMsg(
+                  'You have no bank or e-wallet account yet. Say *"Add 1,500 pesos on my GCash"* first.',
+                ),
+              ],
+            }));
+            return;
+          }
+          const isCredit = targetAcc.accountType === 'credit';
+          const nextBal = isCredit
+            ? targetAcc.balanceCents + action.amountUsdCents
+            : Math.max(0, targetAcc.balanceCents - action.amountUsdCents);
+          const expTx: Transaction = {
+            id: `tx-${Date.now()}`,
+            accountId: targetAcc.id,
+            categoryId: 'cat-shopping',
+            categoryName: action.categoryName,
+            type: 'expense',
+            bucket: action.bucket,
+            amountCents: action.amountUsdCents,
+            merchant: action.merchant,
+            occurredOn: todayStr,
+            isRecurring: false,
+            source: 'quick_log',
+            status: 'Cleared',
+          };
+          setState((prev) => ({
+            ...prev,
+            accounts: prev.accounts.map((a) =>
+              a.id === targetAcc.id ? { ...a, balanceCents: nextBal, lastSyncedAt: nowIso } : a,
+            ),
+            transactions: [expTx, ...prev.transactions],
+            messages: [
+              ...prev.messages,
+              makeAssistantMsg(
+                `Done. Deducted **${formatMoney(action.amountUsdCents, action.currency)}** for **${action.merchant}** from **${targetAcc.institutionName}**. New balance: **${fmtLocal(nextBal)}**.`,
+                [
+                  { label: 'Amount Deducted', cents: -action.amountUsdCents },
+                  { label: `${targetAcc.institutionName} Balance`, cents: nextBal },
+                ],
+              ),
+            ],
+          }));
+          showToast(`Logged ${action.merchant} on ${targetAcc.institutionName}`);
+          return;
+        }
+
+        if (action.kind === 'transfer_accounts') {
+          const fromAcc = state.accounts.find((a) => a.bankKey === action.fromBankKey);
+          const toAcc = state.accounts.find((a) => a.bankKey === action.toBankKey);
+          if (!fromAcc || !toAcc) {
+            setState((prev) => ({
+              ...prev,
+              messages: [
+                ...prev.messages,
+                makeAssistantMsg(
+                  `Please make sure both **${action.fromBankKey.toUpperCase()}** and **${action.toBankKey.toUpperCase()}** accounts exist before transferring.`,
+                ),
+              ],
+            }));
+            return;
+          }
+          transferBetweenAccounts(fromAcc.id, toAcc.id, action.amountUsdCents);
+          setState((prev) => ({
+            ...prev,
+            messages: [
+              ...prev.messages,
+              makeAssistantMsg(
+                `Done. Transferred **${formatMoney(action.amountUsdCents, action.currency)}** from **${fromAcc.institutionName}** to **${toAcc.institutionName}**.`,
+                [{ label: 'Transferred', cents: action.amountUsdCents }],
+              ),
+            ],
+          }));
+          return;
+        }
+
+        if (action.kind === 'set_budget') {
+          addBudget({
+            categoryName: action.categoryName,
+            bucket: action.bucket,
+            limitCents: action.limitUsdCents,
+          });
+          setState((prev) => ({
+            ...prev,
+            messages: [
+              ...prev.messages,
+              makeAssistantMsg(
+                `Done. Set a **${formatMoney(action.limitUsdCents, action.currency)}** monthly budget for **${action.categoryName}** (${action.bucket}).`,
+                [{ label: `${action.categoryName} Budget`, cents: action.limitUsdCents }],
+              ),
+            ],
+          }));
+          return;
+        }
+
+        if (action.kind === 'schedule_bill') {
+          const acc =
+            (action.bankKey ? state.accounts.find((a) => a.bankKey === action.bankKey) : undefined) ??
+            state.accounts[0];
+          if (!acc) {
+            setState((prev) => ({
+              ...prev,
+              messages: [
+                ...prev.messages,
+                makeAssistantMsg(
+                  'Connect an account first before scheduling a bill (for example: *"Add 5,000 pesos on my BPI"*).',
+                ),
+              ],
+            }));
+            return;
+          }
+          addMonthlyBill({
+            name: action.name,
+            categoryName: 'Utilities & Bills',
+            amountCents: action.amountUsdCents,
+            dueDay: action.dueDay,
+            accountId: acc.id,
+            remindDaysBefore: 3,
+          });
+          setState((prev) => ({
+            ...prev,
+            messages: [
+              ...prev.messages,
+              makeAssistantMsg(
+                `Done. Scheduled **${action.name}** (**${formatMoney(action.amountUsdCents, action.currency)}**) due every day **${action.dueDay}** on **${acc.institutionName}**.`,
+                [{ label: action.name, cents: action.amountUsdCents }],
+              ),
+            ],
+          }));
+          return;
+        }
+
+        if (action.kind === 'add_debt') {
+          addDebt({
+            name: action.name,
+            debtType: action.debtType,
+            balanceCents: action.balanceUsdCents,
+            aprBps: action.aprBps,
+            minPaymentCents: action.minPaymentUsdCents,
+            dueDay: 15,
+          });
+          setState((prev) => ({
+            ...prev,
+            messages: [
+              ...prev.messages,
+              makeAssistantMsg(
+                `Done. Added **${action.name}** (${formatMoney(action.balanceUsdCents, action.currency)} at **${(action.aprBps / 100).toFixed(2)}% APR**) to Goals & Debt.`,
+                [{ label: action.name, cents: action.balanceUsdCents }],
+              ),
+            ],
+          }));
+          return;
+        }
+
+        if (action.kind === 'add_receivable') {
+          const rec = {
+            id: `rec-${Date.now()}`,
+            person: action.person,
+            note: action.note,
+            amountCents: action.amountUsdCents,
+            dueLabel: 'Open Receivable',
+            collected: false,
+          };
+          setState((prev) => ({
+            ...prev,
+            receivables: [rec, ...prev.receivables],
+            messages: [
+              ...prev.messages,
+              makeAssistantMsg(
+                `Done. Recorded that **${action.person}** owes you **${formatMoney(action.amountUsdCents, action.currency)}**.`,
+                [{ label: `Owed by ${action.person}`, cents: action.amountUsdCents }],
+              ),
+            ],
+          }));
+          showToast(`Recorded IOU for ${action.person}`);
+          return;
+        }
+
+        if (action.kind === 'collect_receivable') {
+          const match = state.receivables.find(
+            (r) => !r.collected && r.person.toLowerCase().includes(action.personHint.toLowerCase()),
+          );
+          if (!match) {
+            setState((prev) => ({
+              ...prev,
+              messages: [
+                ...prev.messages,
+                makeAssistantMsg(`No pending IOU found matching **${action.personHint}**.`),
+              ],
+            }));
+            return;
+          }
+          collectReceivable(match.id);
+          setState((prev) => ({
+            ...prev,
+            messages: [
+              ...prev.messages,
+              makeAssistantMsg(
+                `Done. Marked **${match.person}** (${fmtLocal(match.amountCents)}) as collected and deposited it to your primary account.`,
+                [{ label: 'Collected', cents: match.amountCents }],
+              ),
+            ],
+          }));
+          return;
+        }
+      }
+
+      setIsCoachThinking(true);
       try {
         const reply = await requestCoachResponse({
           prompt: trimmed,
           snapshot,
           state,
           conversationId,
-          useLiveSupabase: mode === 'supabase',
+          cloudEnabled: authUser?.provider === 'neon',
         });
         if (reply.conversationId) {
           setConversationId(reply.conversationId);
+        }
+        if (reply.quota) {
+          setCoachQuota(reply.quota);
         }
         const assistantMsg: CoachMessage = {
           id: `a-${Date.now()}`,
@@ -893,7 +2286,21 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
         setIsCoachThinking(false);
       }
     },
-    [snapshot, state, conversationId, mode],
+    [
+      snapshot,
+      state,
+      conversationId,
+      authUser,
+      setCurrency,
+      updateProfile,
+      removeVirtualAccount,
+      transferBetweenAccounts,
+      addBudget,
+      addMonthlyBill,
+      addDebt,
+      collectReceivable,
+      showToast,
+    ],
   );
 
   const openCoachDrawer = useCallback(
@@ -946,13 +2353,30 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
         const proposedMap = new Map(
           plan.proposedBudgets.map((pb) => [pb.categoryId, pb.limitCents]),
         );
+        const existingIds = new Set(
+          prev.budgets.filter((b) => b.month === prev.activeMonth).map((b) => b.categoryId),
+        );
+        const updatedBudgets = prev.budgets.map((b) =>
+          b.month === prev.activeMonth && proposedMap.has(b.categoryId)
+            ? { ...b, limitCents: proposedMap.get(b.categoryId)! }
+            : b,
+        );
+        const addedBudgets = plan.proposedBudgets
+          .filter((pb) => !existingIds.has(pb.categoryId))
+          .map((pb, idx) => {
+            const cat = prev.categories.find((c) => c.id === pb.categoryId);
+            return {
+              id: `bud-ai-${Date.now()}-${idx}`,
+              categoryId: pb.categoryId,
+              categoryName: pb.categoryName,
+              bucket: (cat?.bucket === 'wants' ? 'wants' : 'needs') as 'needs' | 'wants',
+              month: prev.activeMonth,
+              limitCents: pb.limitCents,
+            };
+          });
         return {
           ...prev,
-          budgets: prev.budgets.map((b) =>
-            b.month === prev.activeMonth && proposedMap.has(b.categoryId)
-              ? { ...b, limitCents: proposedMap.get(b.categoryId)! }
-              : b,
-          ),
+          budgets: [...updatedBudgets, ...addedBudgets],
           actionPlans: prev.actionPlans.map((p) =>
             p.id === planId ? { ...p, status: 'applied' } : p,
           ),
@@ -977,22 +2401,6 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     }));
   }, []);
 
-  const resetDemoData = useCallback(() => {
-    const fresh = resetSandboxState();
-    const { insights, plans } = computeInsightsAndPlans(fresh);
-    setState({ ...fresh, insights, actionPlans: plans });
-    setCarouselIndex(0);
-    setSelectedAccountId(fresh.accounts[0]?.id ?? 'acc1');
-    showToast('Reset demo accounts, bills, and ledger');
-  }, [showToast]);
-
-  const signOut = useCallback(async () => {
-    await signOutFromSupabase();
-    setMode('sandbox');
-    setUserEmail(null);
-    showToast('Switched to Local Sandbox Mode');
-  }, [showToast]);
-
   const value: FinanceContextValue = {
     state,
     snapshot,
@@ -1002,16 +2410,34 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     theme,
     setTheme,
     toggleTheme,
+    hideBalances,
+    toggleHideBalances,
     carouselIndex,
     selectedAccountId,
     rotateCarousel,
     selectBankCard,
     formatAmt,
-    mode,
-    userEmail,
-    authModalOpen,
-    setAuthModalOpen,
+    authLoading,
+    authUser,
+    legacyImportEmail: pendingLegacyImport?.user.email ?? null,
+    legacyImportSnapshots: pendingLegacyImport?.snapshots ?? null,
+    chooseLegacyImportSnapshot,
+    cancelLegacyImport: signOut,
+    mode: authUser?.provider === 'neon' ? 'neon' : 'local',
+    userEmail: authUser?.email ?? null,
+    signIn,
+    signUp,
+    resetPassword,
     signOut,
+    deleteAccount,
+    legalModalTab,
+    legalConsentAccepted,
+    setLegalConsentAccepted,
+    openLegalModal,
+    closeLegalModal,
+    guideOpen,
+    startGuide,
+    closeGuide,
     coachDrawerOpen,
     openCoachDrawer,
     closeCoachDrawer,
@@ -1019,44 +2445,63 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     setAlertsDrawerOpen,
     connectBankOpen,
     setConnectBankOpen,
+    editingAccountId,
+    setEditingAccountId,
     scheduleBillOpen,
     setScheduleBillOpen,
     addTxOpen,
     setAddTxOpen,
     csvImportOpen,
     setCsvImportOpen,
+    paydaySplitOpen,
+    setPaydaySplitOpen,
     txFilterAccountId,
     setTxFilterAccountId,
     quickLogImpactHtml,
     dismissQuickLogImpact: () => setQuickLogImpactHtml(null),
+    quickLogAffordability,
+    dismissQuickLogAffordability: () => setQuickLogAffordability(null),
     runQuickLogCommand,
     toastMessage,
+    toastUndo,
+    dismissToast,
     showToast,
     setCurrency,
     updateProfile,
     setActiveMonth,
     reconcileAccounts,
     addVirtualAccount,
+    updateVirtualAccount,
+    removeVirtualAccount,
+    splitPaydayDeposit,
     transferBetweenAccounts,
     addMonthlyBill,
     markBillPaid,
     dismissAlert,
     addTransaction,
+    archiveTransaction,
+    restoreTransaction,
+    deleteTransactionPermanently,
     importCsvTransactions,
+    importGmailTransactions,
+    addBudget,
+    removeBudget,
     updateBudgetLimit,
     copyPreviousMonthBudgets,
     contributeGoal,
     payInstallment,
     collectReceivable,
     addDebt,
+    removeDebt,
     isCoachThinking,
+    coachQuota: authUser ? coachQuota : null,
+    updateCoachQuota: setCoachQuota,
     sendCoachMessage,
     refreshInsights,
     updateInsightStatus,
     generatePlan,
     applyBudgetPlan,
     togglePlanStep,
-    resetDemoData,
   };
 
   return <FinanceContext.Provider value={value}>{children}</FinanceContext.Provider>;

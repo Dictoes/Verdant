@@ -75,6 +75,45 @@ export function BankEmblem({ bankKey, size = 24 }: { bankKey: BankKey; size?: nu
           />
         </svg>
       );
+    case 'maribank':
+      return (
+        <svg width={size} height={size} viewBox="0 0 36 36" fill="none" aria-label="MariBank logo">
+          <rect width="36" height="36" rx="8" fill="#F9571A" />
+          <path
+            d="M8.5 25V12C8.5 11.17 9.17 10.5 10 10.5H11.6C12.22 10.5 12.78 10.88 13 11.46L18 20.2L23 11.46C23.22 10.88 23.78 10.5 24.4 10.5H26C26.83 10.5 27.5 11.17 27.5 12V25H23.7V16.7L19.55 24H16.45L12.3 16.7V25H8.5Z"
+            fill="#FFFFFF"
+          />
+          <circle cx="27.5" cy="9.5" r="3" fill="#FDE047" fillOpacity="0.92" />
+        </svg>
+      );
+    case 'gotyme':
+      return (
+        <svg width={size} height={size} viewBox="0 0 36 36" fill="none" aria-label="GoTyme logo">
+          <rect width="36" height="36" rx="8" fill="#0B1324" />
+          <rect
+            x="0.9"
+            y="0.9"
+            width="34.2"
+            height="34.2"
+            rx="7.1"
+            stroke="#00E0EF"
+            strokeOpacity="0.6"
+            strokeWidth="1.5"
+          />
+          <text
+            x="18"
+            y="22.5"
+            textAnchor="middle"
+            fill="#00E0EF"
+            fontFamily="Arial, sans-serif"
+            fontWeight="900"
+            fontSize="13.5"
+            letterSpacing="-0.4"
+          >
+            GT
+          </text>
+        </svg>
+      );
     case 'unionbank':
       return (
         <svg width={size} height={size} viewBox="0 0 36 36" fill="none" aria-label="UnionBank logo">
@@ -125,7 +164,10 @@ export function BankLogo({
   bankKey: BankKey;
   variant?: 'card' | 'badge' | 'mini' | 'full';
 }) {
-  const meta = BANK_CATALOG.find((b) => b.key === bankKey) ?? BANK_CATALOG[7];
+  const meta =
+    BANK_CATALOG.find((b) => b.key === bankKey) ??
+    BANK_CATALOG.find((b) => b.key === 'cash') ??
+    BANK_CATALOG[BANK_CATALOG.length - 1];
 
   if (variant === 'badge') {
     return <BankEmblem bankKey={bankKey} size={28} />;

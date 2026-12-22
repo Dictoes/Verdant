@@ -60,7 +60,7 @@ export function evaluateBillNotifications(
         alertType: 'overdue',
         severity: 'critical',
         badge: `Overdue ${Math.abs(daysDiff)}d`,
-        title: `${bill.name} — Past Due (Day ${bill.dueDay})`,
+        title: `${bill.name} · Past Due (Day ${bill.dueDay})`,
         message: `${bill.categoryName} bill scheduled from ${acc ? `${acc.institutionName} (•••• ${acc.last4})` : 'linked account'}. Settle promptly to avoid late charges.`,
         dueDay: bill.dueDay,
         amountCents: bill.amountCents,
@@ -76,7 +76,7 @@ export function evaluateBillNotifications(
         alertType: 'due_soon',
         severity: daysDiff <= 1 ? 'warning' : 'info',
         badge: whenLabel,
-        title: `${bill.name} — Due Day ${bill.dueDay}`,
+        title: `${bill.name} · Due Day ${bill.dueDay}`,
         message: `Assigned to ${acc ? `${acc.institutionName} (•••• ${acc.last4})` : 'linked account'} (${bill.remindDaysBefore}d lead alert).`,
         dueDay: bill.dueDay,
         amountCents: bill.amountCents,
@@ -201,10 +201,20 @@ export function computeFinancialSnapshot(input: SnapshotInput): FinancialSnapsho
     goals,
     debts,
     dismissedAlertIds = [],
-    monthlyIncomeFallbackCents = 0,
   } = input;
 
-  const monthTx = transactions.filter((t) => t.occurredOn.startsWith(month));
+  const activeAccountIds = new Set(accounts.map((a) => a.id));
+  const belongsToActiveAccount = (accountId?: string) =>
+    activeAccountIds.size > 0 && (!accountId || activeAccountIds.has(accountId));
+
+  const activeTransactions = transactions.filter(
+    (t) => !t.archivedAt && belongsToActiveAccount(t.accountId),
+  );
+  const activeBills = bills.filter((b) => belongsToActiveAccount(b.accountId));
+  const activeInstallments = installments.filter((i) => belongsToActiveAccount(i.accountId));
+  const activeExpectedIncome = expectedIncome.filter((inc) => belongsToActiveAccount(inc.accountId));
+
+  const monthTx = activeTransactions.filter((t) => t.occurredOn.startsWith(month));
 
   let incomeCents = 0;
   let expenseCents = 0;
@@ -226,7 +236,6 @@ export function computeFinancialSnapshot(input: SnapshotInput): FinancialSnapsho
     }
   }
 
-  const effectiveIncomeCents = incomeCents > 0 ? incomeCents : monthlyIncomeFallbackCents;
   const netCashFlowCents = incomeCents - expenseCents;
   const savingsRatePct =
     incomeCents > 0 ? Math.round(((incomeCents - expenseCents) / incomeCents) * 100) : 0;
@@ -239,11 +248,11 @@ export function computeFinancialSnapshot(input: SnapshotInput): FinancialSnapsho
     .filter((a) => a.accountType === 'credit')
     .reduce((sum, a) => sum + Math.abs(Math.min(0, a.balanceCents)), 0);
 
-  const unpaidBillsCents = bills
+  const unpaidBillsCents = activeBills
     .filter((b) => b.isActive && b.lastPaidMonth !== month)
     .reduce((sum, b) => sum + b.amountCents, 0);
 
-  const unpaidInstallmentsCents = installments
+  const unpaidInstallmentsCents = activeInstallments
     .filter((i) => i.lastPaidMonth !== month && i.paidMonths < i.totalMonths)
     .reduce((sum, i) => sum + i.monthlyCents, 0);
 
@@ -260,8 +269,15 @@ export function computeFinancialSnapshot(input: SnapshotInput): FinancialSnapsho
 
   const safeToSpendCents = Math.max(
     0,
-    effectiveIncomeCents - Math.max(expenseCents, totalBudgetCents) - plannedSavingsCents - minDebtCents,
+    liquidCashCents -
+      unpaidBillsCents -
+      unpaidInstallmentsCents -
+      plannedSavingsCents -
+      minDebtCents,
   );
+  const daysRemainingInMonth = Math.max(1, daysInMonth - dayOfMonth + 1);
+  const dailySafeToSpendCents =
+    safeToSpendCents > 0 ? safeToSpendCents / daysRemainingInMonth : 0;
 
   const paceRatio = Math.max(1, dayOfMonth) / Math.max(1, daysInMonth);
   const budgetStatus: CategoryBudgetStatus[] = monthBudgets.map((b) => {
@@ -290,7 +306,8 @@ export function computeFinancialSnapshot(input: SnapshotInput): FinancialSnapsho
   const needsBudgetCents = monthBudgets
     .filter((b) => b.bucket === 'needs')
     .reduce((sum, b) => sum + b.limitCents, 0);
-  const essentialMonthlyCents = Math.max(150000, needsBudgetCents > 0 ? needsBudgetCents : 250000);
+  const essentialMonthlyCents =
+    needsBudgetCents > 0 ? needsBudgetCents : needsSpendCents + unpaidBillsCents;
 
   const efGoal = goals.find((g) => g.goalType === 'emergency');
   const emergencyCurrentCents = efGoal?.currentCents ?? 0;
@@ -298,11 +315,11 @@ export function computeFinancialSnapshot(input: SnapshotInput): FinancialSnapsho
   const emergencyRunwayMonths =
     essentialMonthlyCents > 0 ? emergencyCurrentCents / essentialMonthlyCents : 0;
 
-  const alerts = evaluateBillNotifications(bills, accounts, month, dayOfMonth, dismissedAlertIds);
+  const alerts = evaluateBillNotifications(activeBills, accounts, month, dayOfMonth, dismissedAlertIds);
   const timeline = buildCashflowForecast(
-    bills,
-    installments,
-    expectedIncome,
+    activeBills,
+    activeInstallments,
+    activeExpectedIncome,
     accounts,
     month,
     liquidCashCents,
@@ -314,7 +331,7 @@ export function computeFinancialSnapshot(input: SnapshotInput): FinancialSnapsho
   const monthlyHistory = trailing.map((m) => {
     let inc = 0;
     let exp = 0;
-    for (const t of transactions) {
+    for (const t of activeTransactions) {
       if (t.occurredOn.startsWith(m.month)) {
         if (t.type === 'income') inc += t.amountCents;
         else exp += t.amountCents;
@@ -342,6 +359,8 @@ export function computeFinancialSnapshot(input: SnapshotInput): FinancialSnapsho
     plannedSavingsCents,
     minDebtCents,
     safeToSpendCents,
+    daysRemainingInMonth,
+    dailySafeToSpendCents,
     essentialMonthlyCents,
     emergencyCurrentCents,
     emergencyTargetCents,
@@ -684,7 +703,7 @@ export function buildActionPlan(
         },
         {
           id: 'step-ef3',
-          text: `Milestone 3: 6-month cushion (${(sixMonth / 100).toFixed(0)}) — ${(remainingSix / 100).toFixed(0)} remaining`,
+          text: `Milestone 3: 6-month cushion (${(sixMonth / 100).toFixed(0)}) · ${(remainingSix / 100).toFixed(0)} remaining`,
           done: remainingSix === 0,
         },
       ],

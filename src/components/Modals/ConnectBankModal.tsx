@@ -1,26 +1,40 @@
-import { X } from 'lucide-react';
+import { Lock, X } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { useFinance } from '../../context/FinanceContext';
 import { BANK_CATALOG } from '../../data/seedData';
-import { parseToCents } from '../../engine/currency';
-import type { BankKey, VirtualAccount } from '../../engine/types';
+import {
+  CURRENCY_CATALOG,
+  CURRENCY_LIST,
+  parseCurrencyToUsdBaseCents,
+} from '../../engine/currency';
+import type { BankKey, CurrencyCode, VirtualAccount } from '../../engine/types';
 import { BankEmblem } from '../BankLogos/BankLogo';
 
 export function ConnectBankModal() {
-  const { connectBankOpen, setConnectBankOpen, addVirtualAccount } = useFinance();
-  const [bankKey, setBankKey] = useState<BankKey>('unionbank');
-  const [institutionName, setInstitutionName] = useState('UnionBank');
-  const [accountName, setAccountName] = useState('UnionBank Checking');
+  const { state, connectBankOpen, setConnectBankOpen, addVirtualAccount, setCurrency } =
+    useFinance();
+  const [bankKey, setBankKey] = useState<BankKey>('bpi');
+  const [accountName, setAccountName] = useState('BPI Savings & Checking');
   const [accountType, setAccountType] = useState<VirtualAccount['accountType']>('checking');
-  const [last4, setLast4] = useState('6104');
-  const [balanceInput, setBalanceInput] = useState('1250.00');
+  const [last4, setLast4] = useState('4821');
+  const [currencyOverride, setCurrencyOverride] = useState<CurrencyCode | null>(null);
+  const [balanceInput, setBalanceInput] = useState('');
 
   if (!connectBankOpen) return null;
 
+  const selectedTemplate =
+    BANK_CATALOG.find((b) => b.key === bankKey) ?? BANK_CATALOG[0];
+  const effectiveCurrency = currencyOverride ?? state.profile.currency;
+  const currencyMeta = CURRENCY_CATALOG[effectiveCurrency] ?? CURRENCY_CATALOG.USD;
+
+  const handleClose = () => {
+    setCurrencyOverride(null);
+    setConnectBankOpen(false);
+  };
+
   const handleSelectTemplate = (key: BankKey) => {
-    const tpl = BANK_CATALOG.find((b) => b.key === key) ?? BANK_CATALOG[4];
+    const tpl = BANK_CATALOG.find((b) => b.key === key) ?? BANK_CATALOG[0];
     setBankKey(tpl.key);
-    setInstitutionName(tpl.label);
     setAccountName(tpl.defaultName);
     setAccountType(tpl.defaultType);
     setLast4(tpl.last4);
@@ -28,20 +42,26 @@ export function ConnectBankModal() {
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
-    const balanceCents = parseToCents(balanceInput);
+    const balanceCents = parseCurrencyToUsdBaseCents(balanceInput, effectiveCurrency);
+    const isFirstAccount = state.accounts.length === 0;
     addVirtualAccount({
-      bankKey,
-      institutionName: institutionName.trim() || 'Bank',
-      accountName: accountName.trim() || 'Primary Account',
+      bankKey: selectedTemplate.key,
+      institutionName: selectedTemplate.label,
+      accountName: accountName.trim() || selectedTemplate.defaultName,
       accountType,
+      currency: effectiveCurrency,
       last4: last4.trim() || '0000',
       balanceCents,
     });
+    if (isFirstAccount && effectiveCurrency !== state.profile.currency) {
+      setCurrency(effectiveCurrency);
+    }
+    setCurrencyOverride(null);
     setConnectBankOpen(false);
   };
 
   return (
-    <div className="modal-overlay" onClick={() => setConnectBankOpen(false)}>
+    <div className="modal-overlay" onClick={handleClose}>
       <div className="modal-box fade-in" onClick={(e) => e.stopPropagation()}>
         <div
           style={{
@@ -55,15 +75,15 @@ export function ConnectBankModal() {
         >
           <div>
             <h2 style={{ fontSize: '1.05rem', fontWeight: 600, color: 'var(--ink)' }}>
-              Connect Mirrored Bank Account
+              Connect Bank Account
             </h2>
             <p style={{ fontSize: '0.75rem', color: 'var(--ink-muted)' }}>
-              Select your bank or e-wallet — zero real bank credentials required.
+              Choose your bank or e-wallet to track its balance.
             </p>
           </div>
           <button
             type="button"
-            onClick={() => setConnectBankOpen(false)}
+            onClick={handleClose}
             className="icon-circle-btn"
             style={{ width: 32, height: 32 }}
             aria-label="Close connect bank modal"
@@ -93,17 +113,24 @@ export function ConnectBankModal() {
         </div>
 
         <form onSubmit={handleSubmit} className="stack-sm">
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
+          <div className="form-row-2">
             <div>
               <label className="field-label" htmlFor="connect-bank-institution">
-                Bank / Provider
+                <span>Bank / Provider</span>
+                <Lock size={11} style={{ color: 'var(--ink-faint)' }} aria-hidden="true" />
               </label>
               <input
                 id="connect-bank-institution"
                 className="input-dark"
-                required
-                value={institutionName}
-                onChange={(e) => setInstitutionName(e.target.value)}
+                value={selectedTemplate.label}
+                readOnly
+                aria-readonly="true"
+                title="Locked to the selected bank logo above"
+                style={{
+                  background: 'var(--surface-recessed)',
+                  color: 'var(--ink-muted)',
+                  cursor: 'not-allowed',
+                }}
               />
             </div>
             <div>
@@ -120,10 +147,10 @@ export function ConnectBankModal() {
             </div>
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 0.8fr 1fr', gap: '0.75rem' }}>
+          <div className="form-row-2">
             <div>
               <label className="field-label" htmlFor="connect-bank-type">
-                Type
+                Account Type
               </label>
               <select
                 id="connect-bank-type"
@@ -151,15 +178,35 @@ export function ConnectBankModal() {
                 onChange={(e) => setLast4(e.target.value)}
               />
             </div>
+          </div>
+
+          <div className="form-row-2">
+            <div>
+              <label className="field-label" htmlFor="connect-bank-currency">
+                Balance Currency
+              </label>
+              <select
+                id="connect-bank-currency"
+                className="input-dark"
+                value={effectiveCurrency}
+                onChange={(e) => setCurrencyOverride(e.target.value as CurrencyCode)}
+              >
+                {CURRENCY_LIST.map((c) => (
+                  <option key={c.code} value={c.code}>
+                    {c.code} ({c.symbol}) · {c.name}
+                  </option>
+                ))}
+              </select>
+            </div>
             <div>
               <label className="field-label" htmlFor="connect-bank-balance">
-                Balance (USD Base)
+                Balance ({currencyMeta.code} {currencyMeta.symbol})
               </label>
               <input
                 id="connect-bank-balance"
                 className="input-dark tabular-num"
                 type="number"
-                step="0.01"
+                step={currencyMeta.decimals === 0 ? '1' : '0.01'}
                 required
                 value={balanceInput}
                 onChange={(e) => setBalanceInput(e.target.value)}
@@ -171,7 +218,7 @@ export function ConnectBankModal() {
             <button
               type="button"
               className="btn-pill-dark"
-              onClick={() => setConnectBankOpen(false)}
+              onClick={handleClose}
             >
               Cancel
             </button>

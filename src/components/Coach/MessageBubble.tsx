@@ -1,20 +1,125 @@
-import { Fragment } from 'react';
+import { Fragment, type ReactNode } from 'react';
 import { useFinance } from '../../context/FinanceContext';
 import type { CoachMessage } from '../../engine/types';
 
-function renderFormattedLine(line: string) {
-  const segments = line.split(/(\*\*.*?\*\*)/g);
-  return segments.map((seg, i) => {
-    const match = /^\*\*(.*?)\*\*$/.exec(seg);
-    if (match) {
+const INLINE_TOKEN = /(\*\*[^*]+?\*\*|__[^_]+?__|\*[^*\s][^*]*?\*|_[^_\s][^_]*?_|`[^`]+?`)/g;
+
+function renderInline(text: string): ReactNode[] {
+  return text.split(INLINE_TOKEN).map((seg, i) => {
+    if (!seg) return null;
+    const bold = /^(?:\*\*|__)(.+)(?:\*\*|__)$/.exec(seg);
+    if (bold) {
       return (
-        <strong key={i} style={{ color: 'var(--ink)', fontWeight: 600 }}>
-          {match[1]}
+        <strong key={i} className="md-strong">
+          {bold[1]}
         </strong>
       );
     }
-    return <Fragment key={i}>{seg}</Fragment>;
+    const code = /^`(.+)`$/.exec(seg);
+    if (code) {
+      return (
+        <code key={i} className="md-code">
+          {code[1]}
+        </code>
+      );
+    }
+    const italic = /^(?:\*|_)(.+)(?:\*|_)$/.exec(seg);
+    if (italic) {
+      return (
+        <em key={i} className="md-em">
+          {italic[1]}
+        </em>
+      );
+    }
+    // Strip any stray markdown markers the model left unbalanced
+    return <Fragment key={i}>{seg.replace(/\*+/g, '')}</Fragment>;
   });
+}
+
+type Block =
+  | { kind: 'heading'; text: string }
+  | { kind: 'para'; text: string }
+  | { kind: 'list'; ordered: boolean; items: { text: string; depth: number }[] };
+
+function parseBlocks(content: string): Block[] {
+  const blocks: Block[] = [];
+  let para: string[] = [];
+
+  const flushPara = () => {
+    if (para.length) {
+      blocks.push({ kind: 'para', text: para.join(' ') });
+      para = [];
+    }
+  };
+
+  for (const raw of content.split('\n')) {
+    const line = raw.replace(/\s+$/, '');
+    if (!line.trim()) {
+      flushPara();
+      continue;
+    }
+
+    const heading = /^\s*#{1,6}\s+(.*)$/.exec(line);
+    if (heading) {
+      flushPara();
+      blocks.push({ kind: 'heading', text: heading[1] });
+      continue;
+    }
+
+    const bullet = /^(\s*)[-*\u2022]\s+(.*)$/.exec(line);
+    const numbered = /^(\s*)\d+[.)]\s+(.*)$/.exec(line);
+    const item = bullet ?? numbered;
+    if (item) {
+      flushPara();
+      const ordered = Boolean(numbered && !bullet);
+      const depth = Math.min(2, Math.floor(item[1].replace(/\t/g, '  ').length / 2));
+      const last = blocks[blocks.length - 1];
+      if (last && last.kind === 'list' && (depth > 0 || last.ordered === ordered)) {
+        last.items.push({ text: item[2], depth });
+      } else {
+        blocks.push({ kind: 'list', ordered, items: [{ text: item[2], depth }] });
+      }
+      continue;
+    }
+
+    para.push(line.trim());
+  }
+  flushPara();
+  return blocks;
+}
+
+function MarkdownBody({ content }: { content: string }) {
+  const blocks = parseBlocks(content);
+  return (
+    <div className="md-body">
+      {blocks.map((block, idx) => {
+        if (block.kind === 'heading') {
+          return (
+            <p key={idx} className="md-heading">
+              {renderInline(block.text)}
+            </p>
+          );
+        }
+        if (block.kind === 'para') {
+          return (
+            <p key={idx} className="md-para">
+              {renderInline(block.text)}
+            </p>
+          );
+        }
+        const ListTag = block.ordered ? 'ol' : 'ul';
+        return (
+          <ListTag key={idx} className="md-list">
+            {block.items.map((it, j) => (
+              <li key={j} className={it.depth > 0 ? `md-li md-li-depth-${it.depth}` : 'md-li'}>
+                {renderInline(it.text)}
+              </li>
+            ))}
+          </ListTag>
+        );
+      })}
+    </div>
+  );
 }
 
 export function MessageBubble({ message }: { message: CoachMessage }) {
@@ -23,8 +128,6 @@ export function MessageBubble({ message }: { message: CoachMessage }) {
   if (message.role === 'user') {
     return <div className="msg-user">{message.content}</div>;
   }
-
-  const lines = message.content.split('\n');
 
   return (
     <div className="msg-assistant">
@@ -47,14 +150,7 @@ export function MessageBubble({ message }: { message: CoachMessage }) {
         </span>
       </div>
 
-      <div>
-        {lines.map((line, idx) => (
-          <Fragment key={idx}>
-            {renderFormattedLine(line)}
-            {idx < lines.length - 1 && <br />}
-          </Fragment>
-        ))}
-      </div>
+      <MarkdownBody content={message.content} />
 
       {message.citations && message.citations.length > 0 && (
         <details
