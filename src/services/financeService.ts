@@ -180,7 +180,7 @@ export async function fetchCoachStatus(): Promise<{
     return null;
   }
   try {
-    const res = await globalThis.fetch('/api/ai-coach/status', {
+    const res = await globalThis.fetch('/api/ai-coach', {
       credentials: 'same-origin',
     });
     if (!res.ok) return null;
